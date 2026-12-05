@@ -140,6 +140,20 @@ export default function App(): ReactElement {
         />
       )}
 
+      {route.view === 'tool' && route.publishWarning === true && (
+        <div className="notice" role="alert">
+          <p>{tr(lang, 'common.notPostedToGroup')}</p>
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label={tr(lang, 'common.close')}
+            onClick={() => setRoute({ ...route, publishWarning: false })}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {route.view === 'tool' && route.kind === 'giveaway' && (
         <GiveawayDetail
           id={route.id}
@@ -170,7 +184,12 @@ export default function App(): ReactElement {
           groupId={route.groupId}
           lang={lang}
           onCreated={(row) =>
-            navigate({ view: 'tool', kind: 'giveaway', id: row.id })
+            navigate({
+              view: 'tool',
+              kind: 'giveaway',
+              id: row.id,
+              publishWarning: row.published === false,
+            })
           }
           onCancel={() => navigate(backRoute)}
         />
@@ -180,7 +199,12 @@ export default function App(): ReactElement {
           groupId={route.groupId}
           lang={lang}
           onCreated={(row) =>
-            navigate({ view: 'tool', kind: 'poll', id: row.id })
+            navigate({
+              view: 'tool',
+              kind: 'poll',
+              id: row.id,
+              publishWarning: row.published === false,
+            })
           }
           onCancel={() => navigate(backRoute)}
         />
@@ -190,7 +214,12 @@ export default function App(): ReactElement {
           groupId={route.groupId}
           lang={lang}
           onCreated={(row) =>
-            navigate({ view: 'tool', kind: 'event', id: row.id })
+            navigate({
+              view: 'tool',
+              kind: 'event',
+              id: row.id,
+              publishWarning: row.published === false,
+            })
           }
           onCancel={() => navigate(backRoute)}
         />

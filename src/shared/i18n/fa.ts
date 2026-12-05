@@ -14,6 +14,8 @@ export const fa: Record<TranslationKey, string> = {
   'common.save': 'ذخیره',
   'common.create': 'ساختن',
   'common.publish': 'انتشار',
+  'common.notPostedToGroup':
+    'ذخیره شد، اما پیام در گروه منتشر نشد. بررسی کنید بات ادمین گروه باشد و اجازهٔ ارسال پیام داشته باشد.',
   'common.back': 'بازگشت',
   'common.close': 'بستن',
   'common.confirm': 'تایید',

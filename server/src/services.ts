@@ -83,7 +83,13 @@ export interface ChatMemberInfo {
 export interface InlineKeyboardButton {
   text: string;
   callback_data?: string;
-  web_app?: { url: string };
+  /**
+   * Plain URL button. NOTE: `web_app` buttons are intentionally NOT part
+   * of this type — Telegram rejects them in group messages
+   * (`BUTTON_TYPE_INVALID`), so every link the bot sends must be a `url`
+   * button (a t.me Mini App deep link) instead.
+   */
+  url?: string;
 }
 
 export interface InlineKeyboardMarkup {
@@ -112,6 +118,12 @@ export interface TelegramApi {
     options?: SendMessageOptions,
   ): Promise<void>;
   refundStarPayment(userId: number, telegramPaymentChargeId: string): Promise<boolean>;
+  /**
+   * The bot's own username (without @), e.g. "grouptoolkitbot". Used to
+   * build t.me Mini App deep links. Optional: callers must cope with
+   * null (omit the link) when the adapter cannot provide it.
+   */
+  getBotUsername?(): Promise<string | null>;
   getChatTitle?(chatId: number): Promise<string | null>;
 }
 
@@ -128,6 +140,9 @@ export const NullTelegramApi: TelegramApi = {
   },
   async refundStarPayment(): Promise<boolean> {
     throw new Error('Stars unavailable: no bot token configured');
+  },
+  async getBotUsername(): Promise<null> {
+    return null;
   },
 };
 

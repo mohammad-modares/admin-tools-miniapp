@@ -30,6 +30,29 @@ export function telegramUserId(): number | undefined {
   return WebApp.initDataUnsafe?.user?.id;
 }
 
+/**
+ * The `startapp` deep-link param, when the Mini App was opened from a
+ * t.me Mini App link (`https://t.me/<bot>/admintools?startapp=...`).
+ * Telegram passes it as `initDataUnsafe.start_param` and also appends
+ * `tgWebAppStartParam` to the Web App URL query — check both, in that
+ * order. Returns undefined when the app was opened without a deep link.
+ */
+export function telegramStartParam(): string | undefined {
+  try {
+    const fromInit = WebApp.initDataUnsafe?.start_param;
+    if (typeof fromInit === 'string' && fromInit) return fromInit;
+  } catch {
+    /* Not inside Telegram or an older client — fall through to the URL. */
+  }
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('tgWebAppStartParam');
+    if (fromUrl) return fromUrl;
+  } catch {
+    /* No usable URL — ignore. */
+  }
+  return undefined;
+}
+
 export function initTelegramApp(): void {
   try {
     WebApp.ready();

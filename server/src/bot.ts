@@ -96,7 +96,19 @@ function queueFor(bot: Bot): SendQueue {
  */
 export function telegramApiFromBot(bot: Bot): TelegramApi {
   const queue = queueFor(bot);
+  // The bot username is resolved once via getMe and cached: every group
+  // message links to the Mini App through a t.me deep link built from it.
+  let usernamePromise: Promise<string | null> | null = null;
   return {
+    async getBotUsername(): Promise<string | null> {
+      if (!usernamePromise) {
+        usernamePromise = bot.api.getMe().then(
+          (me) => me.username ?? null,
+          () => null,
+        );
+      }
+      return usernamePromise;
+    },
     async getChatMember(chatId: number | string, userId: number): Promise<ChatMemberInfo | null> {
       const member = await bot.api.getChatMember(chatId, userId);
       const status = member.status as ChatMemberInfo['status'];
@@ -189,11 +201,54 @@ export function scheduleToolMessageEdit(
 
 export type ToolKind = 'giveaway' | 'poll' | 'event';
 
-function webAppToolUrl(webAppUrl: string, kind: ToolKind, id: number): string {
-  return `${webAppUrl}?tool=${kind}:${id}`;
+/**
+ * Mini App deep links.
+ *
+ * Telegram's Bot API allows `web_app` inline buttons ONLY in private
+ * chats — in group messages they fail the whole send with
+ * `BUTTON_TYPE_INVALID`. Every link the bot sends therefore uses a plain
+ * `url` button to the bot's t.me Mini App link with a `?startapp=` deep
+ * link (the client parses `start_param` and opens the right view).
+ * `url` buttons work in private chats too, so one shape fits everywhere.
+ */
+export const MINI_APP_SHORT_NAME = 'admintools';
+
+export function miniAppDeepLink(username: string, startParam: string): string {
+  return `https://t.me/${username}/${MINI_APP_SHORT_NAME}?startapp=${encodeURIComponent(startParam)}`;
 }
 
-function giveawayKeyboard(webAppUrl: string, giveaway: GiveawayRow): InlineKeyboardMarkup {
+/** Plain t.me Mini App link (no deep link — opens the app's start view). */
+export function miniAppLink(username: string): string {
+  return `https://t.me/${username}/${MINI_APP_SHORT_NAME}`;
+}
+
+/**
+ * Resolve the bot username once (cached in the adapter). Returns null
+ * when the adapter cannot provide one — callers must then omit the link
+ * instead of emitting a broken URL or a `web_app` button.
+ */
+async function resolveBotUsername(api: TelegramApi): Promise<string | null> {
+  try {
+    return (await api.getBotUsername?.()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The 🔗 row for a tool deep link — omitted entirely when the username
+ * is unknown, so the message still posts with its callback buttons.
+ */
+function toolLinkRow(
+  username: string | null,
+  kind: ToolKind,
+  id: number,
+): InlineKeyboardMarkup['inline_keyboard'][number] | null {
+  if (!username) return null;
+  return [{ text: '🔗', url: miniAppDeepLink(username, `${kind}_${id}`) }];
+}
+
+function giveawayKeyboard(botUsername: string | null, giveaway: GiveawayRow): InlineKeyboardMarkup {
   const rows: InlineKeyboardMarkup['inline_keyboard'] = [];
   if (giveaway.status === 'active') {
     rows.push([
@@ -201,22 +256,24 @@ function giveawayKeyboard(webAppUrl: string, giveaway: GiveawayRow): InlineKeybo
       { text: '↩️', callback_data: `g:withdraw:${giveaway.id}` },
     ]);
   }
-  rows.push([{ text: '🔗', web_app: { url: webAppToolUrl(webAppUrl, 'giveaway', giveaway.id) } }]);
+  const link = toolLinkRow(botUsername, 'giveaway', giveaway.id);
+  if (link) rows.push(link);
   return { inline_keyboard: rows };
 }
 
-function pollKeyboard(webAppUrl: string, poll: PollRow): InlineKeyboardMarkup {
+function pollKeyboard(botUsername: string | null, poll: PollRow): InlineKeyboardMarkup {
   const rows: InlineKeyboardMarkup['inline_keyboard'] = [];
   if (!poll.closed && poll.kind === 'single') {
     for (let i = 0; i < poll.options.length; i++) {
       rows.push([{ text: poll.options[i], callback_data: `p:vote:${poll.id}:${i}` }]);
     }
   }
-  rows.push([{ text: '🔗', web_app: { url: webAppToolUrl(webAppUrl, 'poll', poll.id) } }]);
+  const link = toolLinkRow(botUsername, 'poll', poll.id);
+  if (link) rows.push(link);
   return { inline_keyboard: rows };
 }
 
-function eventKeyboard(webAppUrl: string, event: EventRow): InlineKeyboardMarkup {
+function eventKeyboard(botUsername: string | null, event: EventRow): InlineKeyboardMarkup {
   const rows: InlineKeyboardMarkup['inline_keyboard'] = [];
   if (!event.cancelled) {
     rows.push([
@@ -225,7 +282,8 @@ function eventKeyboard(webAppUrl: string, event: EventRow): InlineKeyboardMarkup
       { text: '❌', callback_data: `e:rsvp:${event.id}:not_coming` },
     ]);
   }
-  rows.push([{ text: '🔗', web_app: { url: webAppToolUrl(webAppUrl, 'event', event.id) } }]);
+  const link = toolLinkRow(botUsername, 'event', event.id);
+  if (link) rows.push(link);
   return { inline_keyboard: rows };
 }
 
@@ -236,11 +294,14 @@ function eventKeyboard(webAppUrl: string, event: EventRow): InlineKeyboardMarkup
  */
 export async function renderToolMessage(
   store: Store,
-  webAppUrl: string,
+  api: TelegramApi,
   kind: ToolKind,
   id: number,
   lang: LanguageCode,
 ): Promise<{ text: string; replyMarkup: InlineKeyboardMarkup } | null> {
+  // One username lookup per render (cached in the adapter); the link row
+  // is omitted entirely when it cannot be resolved.
+  const botUsername = await resolveBotUsername(api);
   if (kind === 'giveaway') {
     const g = store.getGiveaway(id);
     if (!g) return null;
@@ -261,7 +322,7 @@ export async function renderToolMessage(
     if (g.status === 'cancelled' && g.cancelReason) {
       lines.push('', g.cancelReason);
     }
-    return { text: lines.filter((l) => l !== '').join('\n'), replyMarkup: giveawayKeyboard(webAppUrl, g) };
+    return { text: lines.filter((l) => l !== '').join('\n'), replyMarkup: giveawayKeyboard(botUsername, g) };
   }
   if (kind === 'poll') {
     const p = store.getPoll(id);
@@ -285,7 +346,7 @@ export async function renderToolMessage(
         }
       }
     }
-    return { text: lines.join('\n'), replyMarkup: pollKeyboard(webAppUrl, p) };
+    return { text: lines.join('\n'), replyMarkup: pollKeyboard(botUsername, p) };
   }
   const e = store.getEvent(id);
   if (!e) return null;
@@ -298,40 +359,46 @@ export async function renderToolMessage(
     e.startsAt,
   ];
   if (e.cancelled) lines.push('', t(lang, 'rsvp.eventCancelled'));
-  return { text: lines.filter((l) => l !== '').join('\n'), replyMarkup: eventKeyboard(webAppUrl, e) };
+  return { text: lines.filter((l) => l !== '').join('\n'), replyMarkup: eventKeyboard(botUsername, e) };
 }
 
-/** Publish a tool message in the group and remember its message id. */
+/**
+ * Publish a tool message in the group and remember its message id.
+ * Returns true when the message was actually posted; false when there
+ * was nothing to render (or the send produced no message id). Throws
+ * when Telegram rejects the send — callers report that to the admin
+ * instead of swallowing it.
+ */
 export async function publishToolMessage(
   api: TelegramApi,
   store: Store,
-  webAppUrl: string,
   kind: ToolKind,
   id: number,
   group: GroupRow,
-): Promise<void> {
-  const rendered = await renderToolMessage(store, webAppUrl, kind, id, group.defaultLanguage);
-  if (!rendered) return;
+): Promise<boolean> {
+  const rendered = await renderToolMessage(store, api, kind, id, group.defaultLanguage);
+  if (!rendered) return false;
   const sent = await api.sendMessage(group.id, rendered.text, {
     replyMarkup: rendered.replyMarkup,
   });
   if (sent.messageId) {
     store.setToolMessage(kind, id, group.id, sent.messageId);
+    return true;
   }
+  return false;
 }
 
 /** Re-render a tool message and schedule a throttled edit. */
 export async function refreshToolMessage(
   api: TelegramApi,
   store: Store,
-  webAppUrl: string,
   kind: ToolKind,
   id: number,
   group: GroupRow,
 ): Promise<void> {
   const target = store.getToolMessage(kind, id);
   if (!target) return;
-  const rendered = await renderToolMessage(store, webAppUrl, kind, id, group.defaultLanguage);
+  const rendered = await renderToolMessage(store, api, kind, id, group.defaultLanguage);
   if (!rendered) return;
   scheduleToolMessageEdit(api, target.chatId, target.messageId, rendered.text, rendered.replyMarkup);
 }
@@ -348,7 +415,6 @@ export async function refreshToolMessage(
 async function refreshGroupAndWelcome(
   api: TelegramApi,
   store: Store,
-  webAppUrl: string,
   chat: { id: number; title?: string },
   lang: LanguageCode,
 ): Promise<void> {
@@ -369,25 +435,50 @@ async function refreshGroupAndWelcome(
   if (chat.title) group.title = chat.title;
   store.upsertGroup(group);
   try {
+    // Deep link (url button): a web_app button here would fail the whole
+    // send in groups with BUTTON_TYPE_INVALID. Without a username the
+    // message still posts — just without the dashboard button.
+    const username = await resolveBotUsername(api);
+    const replyMarkup =
+      username !== null
+        ? {
+            inline_keyboard: [
+              [
+                {
+                  text: '🛠 Admin Tools',
+                  url: miniAppDeepLink(username, `group_${chat.id}`),
+                },
+              ],
+            ],
+          }
+        : undefined;
     await api.sendMessage(chat.id, t(lang, 'bot.addedToGroup'), {
-      replyMarkup: {
-        inline_keyboard: [
-          [{ text: '🛠 Admin Tools', web_app: { url: `${webAppUrl}?groupId=${chat.id}` } }],
-        ],
-      },
+      replyMarkup,
     });
   } catch {
     // The bot may lack send rights; the group row is still created.
   }
 }
 
-export function createBot(token: string, store: Store, webAppUrl: string): Bot {
+export function createBot(token: string, store: Store): Bot {
   const bot = new Bot(token);
   const api = telegramApiFromBot(bot);
 
-  const dashboardKeyboard = (groupId?: number): InlineKeyboard => {
-    const url = groupId ? `${webAppUrl}?groupId=${groupId}` : webAppUrl;
-    return new InlineKeyboard().webApp('🛠 Admin Tools', url);
+  /**
+   * Dashboard button for /start. A `url` button to the t.me Mini App
+   * link: in a group it carries `?startapp=group_<id>` so the app opens
+   * on that group's dashboard; in a private chat it opens the app start
+   * view (GroupPicker). Null when the username cannot be resolved —
+   * the /start reply is then sent without a button.
+   */
+  const dashboardKeyboard = async (groupId?: number): Promise<InlineKeyboard | null> => {
+    const username = await resolveBotUsername(api);
+    if (!username) return null;
+    const url =
+      groupId !== undefined
+        ? miniAppDeepLink(username, `group_${groupId}`)
+        : miniAppLink(username);
+    return new InlineKeyboard().url('🛠 Admin Tools', url);
   };
 
   bot.command('start', async (ctx) => {
@@ -403,9 +494,14 @@ export function createBot(token: string, store: Store, webAppUrl: string): Bot {
     // In a group the button must carry that group's id, or the Mini App
     // opens with no group and shows a blank screen.
     const isGroupChat = ctx.chat?.type === 'group' || ctx.chat?.type === 'supergroup';
-    await ctx.reply(t(lang, 'bot.welcome'), {
-      reply_markup: dashboardKeyboard(isGroupChat ? ctx.chat.id : undefined),
-    });
+    const keyboard = await dashboardKeyboard(isGroupChat ? ctx.chat.id : undefined);
+    if (keyboard) {
+      await ctx.reply(t(lang, 'bot.welcome'), {
+        reply_markup: keyboard,
+      });
+    } else {
+      await ctx.reply(t(lang, 'bot.welcome'));
+    }
   });
 
   bot.command('help', async (ctx) => {
@@ -452,7 +548,7 @@ export function createBot(token: string, store: Store, webAppUrl: string): Bot {
     const lang = matchLanguageCode(ctx.from?.language_code) ?? 'en';
     if (!wasMember && isMember) {
       // Bot added to a group: create/refresh the group row + welcome.
-      await refreshGroupAndWelcome(api, store, webAppUrl, chatInfo, lang);
+      await refreshGroupAndWelcome(api, store, chatInfo, lang);
       return;
     }
     if (
@@ -464,7 +560,7 @@ export function createBot(token: string, store: Store, webAppUrl: string): Bot {
       // Promoted member -> admin: re-send the welcome so the dashboard
       // button shows up. Adding directly as admin is covered by the
       // branch above, so this never double-sends.
-      await refreshGroupAndWelcome(api, store, webAppUrl, chatInfo, lang);
+      await refreshGroupAndWelcome(api, store, chatInfo, lang);
       return;
     }
     if (wasMember && !isMember) {
@@ -517,7 +613,7 @@ export function createBot(token: string, store: Store, webAppUrl: string): Bot {
           return;
         }
         const group = store.getGroup(giveaway.groupId);
-        if (group) await refreshToolMessage(api, store, webAppUrl, 'giveaway', giveaway.id, group);
+        if (group) await refreshToolMessage(api, store, 'giveaway', giveaway.id, group);
         return;
       }
       if (kind === 'p') {
@@ -531,7 +627,7 @@ export function createBot(token: string, store: Store, webAppUrl: string): Bot {
         votePoll(store, poll, { id: user.id, firstName: user.first_name }, [choice], 0);
         await ctx.answerCallbackQuery({ text: 'Vote saved.' });
         const group = store.getGroup(poll.groupId);
-        if (group) await refreshToolMessage(api, store, webAppUrl, 'poll', poll.id, group);
+        if (group) await refreshToolMessage(api, store, 'poll', poll.id, group);
         return;
       }
       if (kind === 'e') {
@@ -557,7 +653,7 @@ export function createBot(token: string, store: Store, webAppUrl: string): Bot {
           text: result.status === 'waitlist' ? 'You joined the waitlist.' : 'Saved.',
         });
         const group = store.getGroup(event.groupId);
-        if (group) await refreshToolMessage(api, store, webAppUrl, 'event', event.id, group);
+        if (group) await refreshToolMessage(api, store, 'event', event.id, group);
         return;
       }
     } catch (err) {

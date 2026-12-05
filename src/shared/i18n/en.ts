@@ -15,6 +15,8 @@ export const en = {
   'common.save': 'Save',
   'common.create': 'Create',
   'common.publish': 'Publish',
+  'common.notPostedToGroup':
+    'Saved, but the group message could not be posted. Check that the bot is an admin and can send messages.',
   'common.back': 'Back',
   'common.close': 'Close',
   'common.confirm': 'Confirm',

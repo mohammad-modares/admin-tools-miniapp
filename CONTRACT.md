@@ -96,7 +96,9 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
   Plan caps: free = 1 active giveaway per group, 100 participants max.
   On create the server generates the seed (`generateSeed`), stores
   `seedCommitment`, creates a `giveaway_draw` job at the deadline, and posts
-  the tool message in the group (bot). Returns the `GiveawayRow`.
+  the tool message in the group (bot). Returns the `GiveawayRow` plus
+  `published: boolean` — false when the group message could not be
+  posted (the row is still saved; the Mini App warns the admin).
 - `GET /api/giveaways/:id` → `GiveawayDetail` (any group member; entries
   list display names only; the seed is NOT returned until after the draw).
 - `POST /api/giveaways/:id/enter` — one entry per user. Checks, in order:
@@ -137,7 +139,8 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
   `maxChoices` 1–10 (1 for single/quiz); quiz requires `correctOption`
   0 ≤ correct < options.length; deadlineAt ≤ 30 days ahead. Plan caps:
   free = 2 active polls per group. Creates a `poll_close` job at the
-  deadline and posts the tool message. Returns the `PollRow`.
+  deadline and posts the tool message. Returns the `PollRow` plus
+  `published: boolean` (false when the group message could not be posted).
 - `GET /api/polls/:id` → `PollDetail`. Live percentages on the group
   message; raw counts only to admins. For a quiz, `correctOption` is
   NEVER returned before close.
@@ -159,7 +162,8 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
   Validation: title 1–128 chars; description ≤ 512; `startsAt` in the
   future; capacity ≥ 0. Plan caps: free = 1 active event, 100 `coming`
   max. Creates two `event_reminder` jobs (24 h and 1 h before start) and
-  posts the tool message. Returns the `EventRow`.
+  posts the tool message. Returns the `EventRow` plus `published: boolean`
+  (false when the group message could not be posted).
 - `GET /api/events/:id` → `EventDetail` (counts + my RSVP + attendee
   list with display names).
 - `POST /api/events/:id/rsvp { "status": "coming"|"maybe"|"not_coming" }`

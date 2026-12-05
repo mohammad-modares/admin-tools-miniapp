@@ -24,7 +24,7 @@ app.listen(config.port, () => {
 // set RUN_BOT=false — polling and webhook cannot run at the same time.
 // One bot instance serves polling, the webhook route (via app.ts) and the
 // worker's Telegram API adapter.
-const bot = config.botToken ? createBot(config.botToken, store, config.webAppUrl) : null;
+const bot = config.botToken ? createBot(config.botToken, store) : null;
 if (bot && config.runBot) {
   bot.start().catch((err) => {
     console.error('[admin-tools] bot failed to start (is a webhook set? set RUN_BOT=false):', err);
@@ -37,7 +37,7 @@ if (bot && config.runBot) {
 if (bot) {
   const api = telegramApiFromBot(bot);
   setInterval(() => {
-    void runDueJobs(store, api, { webAppUrl: config.webAppUrl }).catch((err) => {
+    void runDueJobs(store, api).catch((err) => {
       console.error('[admin-tools] worker pass failed:', err);
     });
   }, 60 * 1000);

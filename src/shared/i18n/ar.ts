@@ -14,6 +14,8 @@ export const ar: Record<TranslationKey, string> = {
   'common.save': 'حفظ',
   'common.create': 'إنشاء',
   'common.publish': 'نشر',
+  'common.notPostedToGroup':
+    'تم الحفظ، لكن تعذّر نشر الرسالة في المجموعة. تأكد من أن البوت مشرف ويمكنه إرسال الرسائل.',
   'common.back': 'رجوع',
   'common.close': 'إغلاق',
   'common.confirm': 'تأكيد',

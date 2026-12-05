@@ -23,7 +23,6 @@ import {
 import type { Store, StoredJob } from './store.js';
 
 export interface WorkerOptions {
-  webAppUrl?: string;
   now?: Date;
   /** Delay between membership-check retries inside a draw (0 in tests). */
   retryDelayMs?: number;
@@ -124,8 +123,8 @@ async function handleGiveawayDraw(
         `${t(lang, 'giveaway.winner')}: ${giveaway.title} — ${t(lang, 'giveaway.claimPrize')}`,
       );
     }
-    if (group && opts.webAppUrl && promotions.length > 0) {
-      await refreshToolMessage(api, store, opts.webAppUrl, 'giveaway', giveaway.id, group);
+    if (group && promotions.length > 0) {
+      await refreshToolMessage(api, store, 'giveaway', giveaway.id, group);
     }
     return;
   }
@@ -150,8 +149,8 @@ async function handleGiveawayDraw(
     const drawn = store.getGiveaway(giveaway.id);
     if (drawn) scheduleReplacementCheck(store, drawn);
     const group = store.getGroup(giveaway.groupId);
-    if (group && opts.webAppUrl) {
-      await refreshToolMessage(api, store, opts.webAppUrl, 'giveaway', giveaway.id, group);
+    if (group) {
+      await refreshToolMessage(api, store, 'giveaway', giveaway.id, group);
     }
     await notifyGiveawayWinners(api, store, giveaway, outcome.winners);
   }
@@ -169,8 +168,8 @@ async function handlePollClose(
   closePoll(store, poll);
   stats.pollsClosed += 1;
   const group = store.getGroup(poll.groupId);
-  if (group && opts.webAppUrl) {
-    await refreshToolMessage(api, store, opts.webAppUrl, 'poll', poll.id, group);
+  if (group) {
+    await refreshToolMessage(api, store, 'poll', poll.id, group);
   }
 }
 

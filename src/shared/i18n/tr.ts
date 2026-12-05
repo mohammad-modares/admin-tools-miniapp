@@ -14,6 +14,8 @@ export const tr: Record<TranslationKey, string> = {
   'common.save': 'Kaydet',
   'common.create': 'Oluştur',
   'common.publish': 'Yayınla',
+  'common.notPostedToGroup':
+    'Kaydedildi, ancak mesaj gruba gönderilemedi. Botun yönetici olduğundan ve mesaj gönderebildiğinden emin olun.',
   'common.back': 'Geri',
   'common.close': 'Kapat',
   'common.confirm': 'Onayla',

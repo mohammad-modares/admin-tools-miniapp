@@ -235,8 +235,8 @@ export const api = {
   createGiveaway: (
     groupId: number,
     body: CreateGiveawayRequest,
-  ): Promise<GiveawayRow> =>
-    request<GiveawayRow>(`/api/group/${groupId}/giveaways`, {
+  ): Promise<GiveawayRow & { published: boolean }> =>
+    request<GiveawayRow & { published: boolean }>(`/api/group/${groupId}/giveaways`, {
       method: 'POST',
       body: JSON.stringify(body),
       timeoutMs: 30_000,
@@ -282,8 +282,8 @@ export const api = {
 
   // ---- Polls & quizzes ----
 
-  createPoll: (groupId: number, body: CreatePollRequest): Promise<PollRow> =>
-    request<PollRow>(`/api/group/${groupId}/polls`, {
+  createPoll: (groupId: number, body: CreatePollRequest): Promise<PollRow & { published: boolean }> =>
+    request<PollRow & { published: boolean }>(`/api/group/${groupId}/polls`, {
       method: 'POST',
       body: JSON.stringify(body),
       timeoutMs: 30_000,
@@ -304,8 +304,8 @@ export const api = {
 
   // ---- Events / RSVP ----
 
-  createEvent: (groupId: number, body: CreateEventRequest): Promise<EventRow> =>
-    request<EventRow>(`/api/group/${groupId}/events`, {
+  createEvent: (groupId: number, body: CreateEventRequest): Promise<EventRow & { published: boolean }> =>
+    request<EventRow & { published: boolean }>(`/api/group/${groupId}/events`, {
       method: 'POST',
       body: JSON.stringify(body),
       timeoutMs: 30_000,

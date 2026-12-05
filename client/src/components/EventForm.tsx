@@ -11,7 +11,7 @@ import type { EventRow } from '../../../src/shared/types.js';
 interface EventFormProps {
   groupId: number;
   lang: LanguageCode;
-  onCreated: (event: EventRow) => void;
+  onCreated: (event: EventRow & { published?: boolean }) => void;
   onCancel: () => void;
 }
 

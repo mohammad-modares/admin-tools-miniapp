@@ -116,7 +116,7 @@ export function createApp(
     next();
   });
 
-  const bot = config.botToken ? createBot(config.botToken, store, config.webAppUrl) : null;
+  const bot = config.botToken ? createBot(config.botToken, store) : null;
   const api: TelegramApi = options.telegramApi ?? (bot ? telegramApiFromBot(bot) : NullTelegramApi);
 
   // Dev bypass (local testing only): the fixed dev user is treated as a
@@ -485,13 +485,16 @@ export function createApp(
       try {
         const input = parseGiveawayInput(req.body);
         const row = createGiveaway(store, group, valid.user.id, input);
-        // Publish the tool message in the group (best effort).
+        // Publish the tool message in the group. The row is saved either
+        // way; `published` tells the Mini App whether the group message
+        // actually went out so it can warn the admin when it did not.
+        let published = false;
         try {
-          await publishToolMessage(api, store, config.webAppUrl, 'giveaway', row.id, group);
+          published = await publishToolMessage(api, store, 'giveaway', row.id, group);
         } catch (err) {
           console.error('[admin-tools] publish giveaway message failed:', err);
         }
-        res.status(201).json(row);
+        res.status(201).json({ ...row, published });
       } catch (err) {
         handleServiceError(err, res);
       }
@@ -544,7 +547,7 @@ export function createApp(
         });
         const group = store.getGroup(giveaway.groupId);
         if (group) {
-          void refreshToolMessage(api, store, config.webAppUrl, 'giveaway', id, group).catch(
+          void refreshToolMessage(api, store, 'giveaway', id, group).catch(
             () => undefined,
           );
         }
@@ -575,7 +578,7 @@ export function createApp(
         withdrawGiveaway(store, giveaway, valid.user.id);
         const group = store.getGroup(giveaway.groupId);
         if (group) {
-          void refreshToolMessage(api, store, config.webAppUrl, 'giveaway', id, group).catch(
+          void refreshToolMessage(api, store, 'giveaway', id, group).catch(
             () => undefined,
           );
         }
@@ -631,7 +634,7 @@ export function createApp(
         cancelGiveaway(store, giveaway, reason);
         const group = store.getGroup(giveaway.groupId);
         if (group) {
-          void refreshToolMessage(api, store, config.webAppUrl, 'giveaway', giveaway.id, group).catch(
+          void refreshToolMessage(api, store, 'giveaway', giveaway.id, group).catch(
             () => undefined,
           );
         }
@@ -669,7 +672,7 @@ export function createApp(
           await notifyGiveawayWinners(api, store, giveaway, outcome.winners);
           const group = store.getGroup(giveaway.groupId);
           if (group) {
-            await refreshToolMessage(api, store, config.webAppUrl, 'giveaway', id, group);
+            await refreshToolMessage(api, store, 'giveaway', id, group);
           }
         }
         res.json(buildGiveawayDetail(store, store.getGiveaway(id) ?? giveaway, valid.user.id));
@@ -698,12 +701,13 @@ export function createApp(
       try {
         const input = parsePollInput(req.body);
         const row = createPoll(store, group, valid.user.id, input);
+        let published = false;
         try {
-          await publishToolMessage(api, store, config.webAppUrl, 'poll', row.id, group);
+          published = await publishToolMessage(api, store, 'poll', row.id, group);
         } catch (err) {
           console.error('[admin-tools] publish poll message failed:', err);
         }
-        res.status(201).json(row);
+        res.status(201).json({ ...row, published });
       } catch (err) {
         handleServiceError(err, res);
       }
@@ -756,7 +760,7 @@ export function createApp(
         votePoll(store, poll, { id: valid.user.id, firstName: valid.user.firstName }, choices, answerMs);
         const group = store.getGroup(poll.groupId);
         if (group) {
-          void refreshToolMessage(api, store, config.webAppUrl, 'poll', id, group).catch(
+          void refreshToolMessage(api, store, 'poll', id, group).catch(
             () => undefined,
           );
         }
@@ -817,12 +821,13 @@ export function createApp(
       try {
         const input = parseEventInput(req.body);
         const row = createEvent(store, group, valid.user.id, input);
+        let published = false;
         try {
-          await publishToolMessage(api, store, config.webAppUrl, 'event', row.id, group);
+          published = await publishToolMessage(api, store, 'event', row.id, group);
         } catch (err) {
           console.error('[admin-tools] publish event message failed:', err);
         }
-        res.status(201).json(row);
+        res.status(201).json({ ...row, published });
       } catch (err) {
         handleServiceError(err, res);
       }
@@ -887,7 +892,7 @@ export function createApp(
         }
         const group = store.getGroup(event.groupId);
         if (group) {
-          void refreshToolMessage(api, store, config.webAppUrl, 'event', id, group).catch(
+          void refreshToolMessage(api, store, 'event', id, group).catch(
             () => undefined,
           );
         }
@@ -932,7 +937,7 @@ export function createApp(
                 .catch(() => undefined);
             }
           }
-          void refreshToolMessage(api, store, config.webAppUrl, 'event', id, group).catch(
+          void refreshToolMessage(api, store, 'event', id, group).catch(
             () => undefined,
           );
         }
@@ -1137,7 +1142,7 @@ export function createApp(
         res.sendStatus(403);
         return;
       }
-      const stats = await runDueJobs(store, api, { webAppUrl: config.webAppUrl });
+      const stats = await runDueJobs(store, api);
       res.json({ ok: true, ...stats });
     }),
   );

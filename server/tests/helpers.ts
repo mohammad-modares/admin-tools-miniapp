@@ -15,6 +15,8 @@ export class FakeTelegramApi implements TelegramApi {
   edits: Array<{ chatId: number; messageId: number; text: string }> = [];
   refunded: Array<{ userId: number; chargeId: string }> = [];
   refundShouldFail = false;
+  /** Bot username returned by getBotUsername (null = unresolvable). */
+  botUsername: string | null = 'testbot';
   private nextMessageId = 100;
 
   setMember(chatId: number | string, userId: number, info: Partial<ChatMemberInfo> & { status: ChatMemberInfo['status'] }): void {
@@ -46,6 +48,10 @@ export class FakeTelegramApi implements TelegramApi {
     if (this.refundShouldFail) throw new Error('refund failed');
     this.refunded.push({ userId, chargeId: telegramPaymentChargeId });
     return true;
+  }
+
+  async getBotUsername(): Promise<string | null> {
+    return this.botUsername;
   }
 }
 

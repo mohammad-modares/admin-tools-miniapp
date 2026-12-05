@@ -16,7 +16,7 @@ import { Spinner } from './Spinner';
 interface GiveawayFormProps {
   groupId: number;
   lang: LanguageCode;
-  onCreated: (giveaway: GiveawayRow) => void;
+  onCreated: (giveaway: GiveawayRow & { published?: boolean }) => void;
   onCancel: () => void;
 }
 

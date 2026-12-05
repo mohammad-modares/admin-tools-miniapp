@@ -14,6 +14,8 @@ export const es: Record<TranslationKey, string> = {
   'common.save': 'Guardar',
   'common.create': 'Crear',
   'common.publish': 'Publicar',
+  'common.notPostedToGroup':
+    'Guardado, pero no se pudo publicar el mensaje en el grupo. Comprueba que el bot sea administrador y pueda enviar mensajes.',
   'common.back': 'Atrás',
   'common.close': 'Cerrar',
   'common.confirm': 'Confirmar',

@@ -15,7 +15,7 @@ import type { PollKind, PollRow } from '../../../src/shared/types.js';
 interface PollFormProps {
   groupId: number;
   lang: LanguageCode;
-  onCreated: (poll: PollRow) => void;
+  onCreated: (poll: PollRow & { published?: boolean }) => void;
   onCancel: () => void;
 }
 
