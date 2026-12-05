@@ -7,7 +7,7 @@
 
 ## 0. What already exists
 
-- **Bot: @groupadmintools_bot** ("Admin Tools") — created 5 Dec 2026 via
+- **Bot: @grouptoolkitbot** ("Admin Tools") — created 6 Dec 2026 via
   @BotFather. The token is written into `server/.env` by hand (never
   committed, never shared). If you are reading this before the token is
   in place, that is the only missing piece for step 1.
@@ -19,7 +19,7 @@
 ```bash
 cp .env.example server/.env
 # Edit server/.env:
-#   TELEGRAM_BOT_TOKEN=<the token from BotFather for @groupadmintools_bot>
+#   TELEGRAM_BOT_TOKEN=<the token from BotFather for @grouptoolkitbot>
 #   CRON_SECRET=<a random hex string, see below>
 # Leave PUBLIC_URL / WEBAPP_URL / CORS_ORIGINS unset for now.
 ```
@@ -72,14 +72,14 @@ wakes it:
 
 In Telegram, talk to **@BotFather**:
 
-1. `/mybots` → `@groupadmintools_bot` → Bot Settings → Menu Button →
+1. `/mybots` → `@grouptoolkitbot` → Bot Settings → Menu Button →
    set the URL to the Netlify URL from step 3, title "Admin Tools".
-2. `/newapp` → select `@groupadmintools_bot` → title "Admin Tools",
+2. `/newapp` → select `@grouptoolkitbot` → title "Admin Tools",
    short name `admintools`, description (short, English) → upload a
    640×360 image → the app link becomes
-   `t.me/groupadmintools_bot/admintools`. Set it as the Main Mini App
+   `t.me/grouptoolkitbot/admintools`. Set it as the Main Mini App
    if you want the "Open App" button on the bot profile.
-3. `/mybots` → `@groupadmintools_bot` → Bot Settings → **Privacy Mode**:
+3. `/mybots` → `@grouptoolkitbot` → Bot Settings → **Privacy Mode**:
    leave it ON (the default for new bots). The app is built for it — the
    bot never reads ordinary group message text, and the product page
    says so.
@@ -89,7 +89,7 @@ In Telegram, talk to **@BotFather**:
 
 ## 6. Smoke test (in Telegram, with a test group)
 
-1. Create a test group, add `@groupadmintools_bot` as an admin (it needs:
+1. Create a test group, add `@grouptoolkitbot` as an admin (it needs:
    send messages, edit its own messages, delete its own messages; pin is
    optional).
 2. The bot posts a welcome message — tap "Open dashboard". The dashboard

@@ -7,7 +7,7 @@ per group, 150 Stars/month, 7-day free trial.
 
 > **MVP status (5 Dec 2026):** built and verified locally. Server 83
 > tests + client 40 tests pass; both build/typecheck/lint clean. The bot
-> is **@groupadmintools_bot** (created 5 Dec 2026); the token lives in
+> is **@grouptoolkitbot** (created 6 Dec 2026); the token lives in
 > `server/.env` only (never committed). **In-Telegram runtime and any
 > real Stars payment are unverified** — they need the live bot + deployed
 > URLs (see [DEPLOY.md](DEPLOY.md)).
@@ -95,7 +95,7 @@ npm test --workspaces && npm run typecheck --workspaces \
 User-side steps, in order:
 
 1. **Bot token** — in `server/.env` as `TELEGRAM_BOT_TOKEN`
-   (@groupadmintools_bot already exists; never commit the token).
+   (@grouptoolkitbot already exists; never commit the token).
 2. **Deploy the server** — Render Blueprint from `render.yaml`; set
    `TELEGRAM_BOT_TOKEN` + `CRON_SECRET` in the dashboard.
 3. **Deploy the client** — Netlify, base directory `client`,
