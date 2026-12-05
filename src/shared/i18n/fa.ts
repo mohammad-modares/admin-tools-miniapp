@@ -50,6 +50,10 @@ export const fa: Record<TranslationKey, string> = {
   'dashboard.trialEndsIn': 'آزمایش {days} روز دیگر تمام می‌شود',
   'dashboard.freePlanLimits': 'پلن رایگان: ۱ قرعه‌کشی فعال، ۲ نظرسنجی فعال، ۱ رویداد فعال.',
 
+  'groups.title': 'گروه‌های شما',
+  'groups.empty': 'هنوز گروهی نیست. مرا به‌عنوان ادمین به یک گروه اضافه کن تا اینجا نمایش داده شود.',
+  'groups.adminOnly': 'فقط گروه‌هایی که در آن‌ها ادمین هستی نمایش داده می‌شوند.',
+
   'giveaway.title': 'قرعه‌کشی',
   'giveaway.createTitle': 'قرعه‌کشی جدید',
   'giveaway.prizeTitle': 'عنوان جایزه',

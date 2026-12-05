@@ -50,6 +50,10 @@ export const tr: Record<TranslationKey, string> = {
   'dashboard.trialEndsIn': 'Deneme {days} gün içinde bitiyor',
   'dashboard.freePlanLimits': 'Ücretsiz plan: 1 aktif çekiliş, 2 aktif anket, 1 aktif etkinlik.',
 
+  'groups.title': 'Grupların',
+  'groups.empty': 'Henüz grup yok. Beni bir gruba yönetici olarak ekle, burada görünsün.',
+  'groups.adminOnly': 'Yalnızca yönetici olduğun gruplar listelenir.',
+
   'giveaway.title': 'Çekiliş',
   'giveaway.createTitle': 'Yeni çekiliş',
   'giveaway.prizeTitle': 'Ödül başlığı',

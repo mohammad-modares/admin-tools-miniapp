@@ -6,6 +6,7 @@ import { EventDetail } from './components/EventDetail';
 import { EventForm } from './components/EventForm';
 import { GiveawayDetail } from './components/GiveawayDetail';
 import { GiveawayForm } from './components/GiveawayForm';
+import { GroupPicker } from './components/GroupPicker';
 import { PollDetail } from './components/PollDetail';
 import { PollForm } from './components/PollForm';
 import { PublicResult } from './components/PublicResult';
@@ -208,6 +209,10 @@ export default function App(): ReactElement {
         <div className="welcome">
           <h2>{tr(lang, 'app.tagline')}</h2>
           <p>{tr(lang, 'bot.welcome')}</p>
+          <GroupPicker
+            lang={lang}
+            onSelect={(groupId) => navigate(dashboardRoute(groupId))}
+          />
         </div>
       )}
     </div>

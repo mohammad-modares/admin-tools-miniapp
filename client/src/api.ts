@@ -24,6 +24,7 @@ import type {
   GiveawayDetail,
   GiveawayRow,
   GroupRow,
+  MyGroupsResponse,
   PollDetail,
   PollRow,
   RsvpChoice,
@@ -341,6 +342,9 @@ export const api = {
 
   myData: (): Promise<MeDataResponse> =>
     request<MeDataResponse>('/api/me/data', { timeoutMs: 30_000 }),
+
+  myGroups: (): Promise<MyGroupsResponse> =>
+    request<MyGroupsResponse>('/api/me/groups', { timeoutMs: 30_000 }),
 
   // ---- Public result (no auth header, works outside Telegram) ----
 

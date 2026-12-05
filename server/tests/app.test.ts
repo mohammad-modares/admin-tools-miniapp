@@ -1,8 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { computeInitDataHash } from '../src/auth.js';
 import type { Config } from '../src/config.js';
+import { clearAdminCache } from '../src/services.js';
 import type { Store } from '../src/store.js';
 import { FakeTelegramApi, futureIso, makeGroup, tempStore } from './helpers.js';
+
+const TEST_BOT_TOKEN = '123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11';
+
+/** initData for a user, signed with the test bot token (as Telegram would). */
+function signedInitData(userId: number, botToken: string): string {
+  const user = encodeURIComponent(
+    JSON.stringify({ id: userId, first_name: 'Test', username: 'test' }),
+  );
+  const data = `auth_date=${Math.floor(Date.now() / 1000)}&user=${user}`;
+  return `${data}&hash=${computeInitDataHash(data, botToken)}`;
+}
 
 function testConfig(overrides: Partial<Config> = {}): Config {
   return {
@@ -223,6 +236,60 @@ describe('HTTP API', () => {
     expect(data.status).toBe(200);
     const counts = data.body.counts as { giveawayEntries?: unknown } | undefined;
     expect(counts?.giveawayEntries).toBe(0);
+  });
+
+  it('me/groups returns active groups for the dev admin, hiding bot-removed ones', async () => {
+    store.upsertGroup(
+      makeGroup({ id: -200, title: 'Removed Group', status: 'bot_removed' }),
+    );
+    store.upsertGroup(makeGroup({ id: -300, title: 'Pro Group', plan: 'pro' }));
+    const { status, body } = await req('/api/me/groups');
+    expect(status).toBe(200);
+    const groups = body.groups as Array<Record<string, unknown>>;
+    // Ordered by title ('Pro Group' < 'Test Group'); the pro row has no
+    // paid period, so its effective plan is free.
+    expect(groups.map((g) => g.id)).toEqual([-300, -100]);
+    expect(groups[0]).toEqual({
+      id: -300,
+      title: 'Pro Group',
+      plan: 'free',
+      defaultLanguage: 'en',
+    });
+    expect(groups[1]).toEqual({
+      id: -100,
+      title: 'Test Group',
+      plan: 'free',
+      defaultLanguage: 'en',
+    });
+  });
+
+  it('me/groups requires auth when the dev bypass is off', async () => {
+    await stop();
+    await start({ devBypassAuth: false });
+    const { status, body } = await req('/api/me/groups');
+    expect(status).toBe(401);
+    expect(body.error).toBe('unauthorized');
+  });
+
+  it('me/groups only lists groups where the caller is an admin (live getChatMember)', async () => {
+    await stop();
+    await start({ devBypassAuth: false, botToken: TEST_BOT_TOKEN });
+    clearAdminCache();
+    // Ordinary member: sees nothing.
+    const member = await req('/api/me/groups', {
+      headers: { 'x-telegram-init-data': signedInitData(2, TEST_BOT_TOKEN) },
+    });
+    expect(member.status).toBe(200);
+    expect(member.body.groups).toEqual([]);
+    // Admin of group -100: sees it (and only it).
+    api.setMember(-100, 3, { status: 'administrator' });
+    const admin = await req('/api/me/groups', {
+      headers: { 'x-telegram-init-data': signedInitData(3, TEST_BOT_TOKEN) },
+    });
+    expect(admin.status).toBe(200);
+    const groups = admin.body.groups as Array<Record<string, unknown>>;
+    expect(groups.map((g) => g.id)).toEqual([-100]);
+    expect(groups[0]?.title).toBe('Test Group');
   });
 
   it('cron endpoint enforces its secret', async () => {

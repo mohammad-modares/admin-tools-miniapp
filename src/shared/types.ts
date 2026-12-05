@@ -228,6 +228,16 @@ export interface DashboardResponse {
   tools: ToolSummary[];
 }
 
+/** Groups where the caller is an admin and the bot is still a member. */
+export interface MyGroupsResponse {
+  groups: Array<{
+    id: number;
+    title: string;
+    plan: Plan;
+    defaultLanguage: LanguageCode;
+  }>;
+}
+
 export interface GiveawayDetail {
   giveaway: GiveawayRow;
   entries: GiveawayEntryRow[];

@@ -7,6 +7,7 @@ import type {
   EventRow,
   GiveawayDetail,
   GiveawayRow,
+  MyGroupsResponse,
   PollDetail,
   PollRow,
   SubscriptionResponse,
@@ -1001,6 +1002,34 @@ export function createApp(
       if (!valid) return;
       touchUser(valid);
       res.json({ counts: store.getUserDataSummary(valid.user.id) });
+    }),
+  );
+
+  // Groups the caller can administer: the bot must still be a member
+  // (stored status, kept by my_chat_member) and the caller must be an
+  // admin/creator right now (verified live via getChatMember, same as
+  // the dashboard's admin check). Titles + plan only — no user ids.
+  app.get(
+    '/api/me/groups',
+    asyncHandler(async (req, res) => {
+      const valid = requireAuth(req, res);
+      if (!valid) return;
+      touchUser(valid);
+      const groups: MyGroupsResponse['groups'] = [];
+      for (const group of store.listGroups()) {
+        if (group.status !== 'active') continue;
+        const isAdmin =
+          isDevUser(valid) ||
+          (await isGroupAdmin(api, group.id, valid.user.id));
+        if (!isAdmin) continue;
+        groups.push({
+          id: group.id,
+          title: group.title,
+          plan: effectivePlan(group),
+          defaultLanguage: group.defaultLanguage,
+        });
+      }
+      res.json({ groups } satisfies MyGroupsResponse);
     }),
   );
 

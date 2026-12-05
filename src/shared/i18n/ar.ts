@@ -50,6 +50,10 @@ export const ar: Record<TranslationKey, string> = {
   'dashboard.trialEndsIn': 'تنتهي التجربة خلال {days} أيام',
   'dashboard.freePlanLimits': 'الخطة المجانية: سحب واحد نشط، استطلاعان نشطان، فعالية واحدة نشطة.',
 
+  'groups.title': 'مجموعاتك',
+  'groups.empty': 'لا توجد مجموعات بعد. أضفني إلى مجموعة كمشرف وستظهر هنا.',
+  'groups.adminOnly': 'يتم عرض المجموعات التي أنت مشرف فيها فقط.',
+
   'giveaway.title': 'سحب',
   'giveaway.createTitle': 'سحب جديد',
   'giveaway.prizeTitle': 'عنوان الجائزة',

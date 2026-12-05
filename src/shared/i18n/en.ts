@@ -51,6 +51,10 @@ export const en = {
   'dashboard.trialEndsIn': 'Trial ends in {days} days',
   'dashboard.freePlanLimits': 'Free plan: 1 active giveaway, 2 active polls, 1 active event.',
 
+  'groups.title': 'Your groups',
+  'groups.empty': 'No groups yet. Add me to a group as an admin and it will show up here.',
+  'groups.adminOnly': 'Only groups where you are an admin are listed.',
+
   'giveaway.title': 'Giveaway',
   'giveaway.createTitle': 'New giveaway',
   'giveaway.prizeTitle': 'Prize title',

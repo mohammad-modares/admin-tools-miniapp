@@ -68,6 +68,8 @@ export interface Store {
   // -- groups --------------------------------------------------------------
   upsertGroup(group: GroupRow): void;
   getGroup(id: number): GroupRow | null;
+  /** All known groups, by title (used by GET /api/me/groups). */
+  listGroups(): GroupRow[];
   updateGroup(
     id: number,
     patch: Partial<
@@ -397,6 +399,11 @@ class SqliteStore implements Store {
   getGroup(id: number): GroupRow | null {
     const row = this.db.prepare('SELECT * FROM groups WHERE id = ?').get(id) as SqlRow | undefined;
     return row ? this.rowToGroup(row) : null;
+  }
+
+  listGroups(): GroupRow[] {
+    const rows = this.db.prepare('SELECT * FROM groups ORDER BY title ASC').all() as SqlRow[];
+    return rows.map((row) => this.rowToGroup(row));
   }
 
   updateGroup(id: number, patch: Parameters<Store['updateGroup']>[1]): void {
@@ -1260,6 +1267,12 @@ class JsonStore implements Store {
 
   getGroup(id: number): GroupRow | null {
     return this.data.groups[String(id)] ?? null;
+  }
+
+  listGroups(): GroupRow[] {
+    return Object.values(this.data.groups).sort((a, b) =>
+      a.title.localeCompare(b.title),
+    );
   }
 
   updateGroup(id: number, patch: Parameters<Store['updateGroup']>[1]): void {

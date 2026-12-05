@@ -130,6 +130,22 @@ a {
   color: var(--tg-hint);
 }
 
+.group-picker {
+  margin-top: 20px;
+  text-align: start;
+}
+
+.group-picker h2 {
+  font-size: 17px;
+  margin: 0 0 12px;
+  text-align: center;
+}
+
+.group-picker p {
+  margin: 12px 0 0;
+  text-align: center;
+}
+
 /* ---- Buttons ---- */
 
 .btn-primary,

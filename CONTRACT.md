@@ -62,6 +62,12 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
 - `GET /api/dashboard?groupId=<chatId>` → `DashboardResponse`. The caller
   must be an admin of that group (verified live via `getChatMember`, cached
   10 min in memory). 403 otherwise.
+- `GET /api/me/groups` → `MyGroupsResponse` (`{ groups: [{ id, title,
+  plan, defaultLanguage }] }`, no user ids). Only groups where the bot is
+  still a member (stored `active` status, kept by `my_chat_member`) AND
+  the caller is an admin/creator right now (verified live via
+  `getChatMember`). Powers the group picker when the Mini App opens
+  without a groupId.
 - `POST /api/group/:id/language { "language": "fa"|"en"|"ar"|"tr"|"es" }`
   (admin) — set the group's default language (used for bot messages in the
   group). Returns the group row.
@@ -192,10 +198,14 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
 
 - Commands (private chat): `/start` → welcome + dashboard web_app button;
   `/help`; `/mydata` → summary of the user's stored records;
-  `/mydata delete` → delete the user's records.
+  `/mydata delete` → delete the user's records. `/start` in a group
+  carries that group's id in the button URL (`?groupId=<id>`), so the
+  dashboard opens for the right group.
 - Group events: `my_chat_member` (bot added) → create/refresh the group
   row, send the welcome message in the guessed group language with a
-  dashboard web_app button (URL `WEBAPP_URL?groupId=<id>`); bot removed
+  dashboard web_app button (URL `WEBAPP_URL?groupId=<id>`); bot promoted
+  member → administrator → re-send the same welcome (adding directly as
+  admin sends it once, never twice); bot removed
   → mark group `bot_removed`, stop its jobs, schedule data deletion after
   30 days (a `subscription_expiry`-style cleanup job; admin can also
   delete immediately from the dashboard — add `POST /api/group/:id/delete`

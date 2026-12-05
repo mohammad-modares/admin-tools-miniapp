@@ -340,6 +340,47 @@ export async function refreshToolMessage(
 // Bot
 // ---------------------------------------------------------------------------
 
+/**
+ * (Re-)create the group row and post the welcome message with the
+ * dashboard button. Shared by the "bot added" and "bot promoted to
+ * admin" membership events.
+ */
+async function refreshGroupAndWelcome(
+  api: TelegramApi,
+  store: Store,
+  webAppUrl: string,
+  chat: { id: number; title?: string },
+  lang: LanguageCode,
+): Promise<void> {
+  const existing = store.getGroup(chat.id);
+  const now = new Date().toISOString();
+  const group: GroupRow = existing ?? {
+    id: chat.id,
+    title: chat.title ?? `Group ${chat.id}`,
+    defaultLanguage: lang,
+    timezone: 'UTC',
+    plan: 'free',
+    subscriptionEndsAt: null,
+    trialEndsAt: null,
+    status: 'active',
+    createdAt: now,
+  };
+  group.status = 'active';
+  if (chat.title) group.title = chat.title;
+  store.upsertGroup(group);
+  try {
+    await api.sendMessage(chat.id, t(lang, 'bot.addedToGroup'), {
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: '🛠 Admin Tools', web_app: { url: `${webAppUrl}?groupId=${chat.id}` } }],
+        ],
+      },
+    });
+  } catch {
+    // The bot may lack send rights; the group row is still created.
+  }
+}
+
 export function createBot(token: string, store: Store, webAppUrl: string): Bot {
   const bot = new Bot(token);
   const api = telegramApiFromBot(bot);
@@ -359,8 +400,11 @@ export function createBot(token: string, store: Store, webAppUrl: string): Bot {
         language: lang,
       });
     }
+    // In a group the button must carry that group's id, or the Mini App
+    // opens with no group and shows a blank screen.
+    const isGroupChat = ctx.chat?.type === 'group' || ctx.chat?.type === 'supergroup';
     await ctx.reply(t(lang, 'bot.welcome'), {
-      reply_markup: dashboardKeyboard(),
+      reply_markup: dashboardKeyboard(isGroupChat ? ctx.chat.id : undefined),
     });
   });
 
@@ -401,36 +445,26 @@ export function createBot(token: string, store: Store, webAppUrl: string): Bot {
     const newStatus = ctx.myChatMember.new_chat_member.status;
     const wasMember = oldStatus === 'member' || oldStatus === 'administrator';
     const isMember = newStatus === 'member' || newStatus === 'administrator';
+    const chatInfo = {
+      id: chat.id,
+      title: 'title' in chat ? (chat.title as string) : undefined,
+    };
+    const lang = matchLanguageCode(ctx.from?.language_code) ?? 'en';
     if (!wasMember && isMember) {
       // Bot added to a group: create/refresh the group row + welcome.
-      const lang = matchLanguageCode(ctx.from?.language_code) ?? 'en';
-      const existing = store.getGroup(chat.id);
-      const now = new Date().toISOString();
-      const group: GroupRow = existing ?? {
-        id: chat.id,
-        title: 'title' in chat ? (chat.title as string) : `Group ${chat.id}`,
-        defaultLanguage: lang,
-        timezone: 'UTC',
-        plan: 'free',
-        subscriptionEndsAt: null,
-        trialEndsAt: null,
-        status: 'active',
-        createdAt: now,
-      };
-      group.status = 'active';
-      if ('title' in chat) group.title = chat.title as string;
-      store.upsertGroup(group);
-      try {
-        await api.sendMessage(chat.id, t(lang, 'bot.addedToGroup'), {
-          replyMarkup: {
-            inline_keyboard: [
-              [{ text: '🛠 Admin Tools', web_app: { url: `${webAppUrl}?groupId=${chat.id}` } }],
-            ],
-          },
-        });
-      } catch {
-        // The bot may lack send rights; the group row is still created.
-      }
+      await refreshGroupAndWelcome(api, store, webAppUrl, chatInfo, lang);
+      return;
+    }
+    if (
+      wasMember &&
+      isMember &&
+      oldStatus === 'member' &&
+      newStatus === 'administrator'
+    ) {
+      // Promoted member -> admin: re-send the welcome so the dashboard
+      // button shows up. Adding directly as admin is covered by the
+      // branch above, so this never double-sends.
+      await refreshGroupAndWelcome(api, store, webAppUrl, chatInfo, lang);
       return;
     }
     if (wasMember && !isMember) {

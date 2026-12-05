@@ -50,6 +50,10 @@ export const es: Record<TranslationKey, string> = {
   'dashboard.trialEndsIn': 'La prueba termina en {days} días',
   'dashboard.freePlanLimits': 'Plan gratis: 1 sorteo activo, 2 encuestas activas, 1 evento activo.',
 
+  'groups.title': 'Tus grupos',
+  'groups.empty': 'Aún no hay grupos. Añádeme a un grupo como administrador y aparecerá aquí.',
+  'groups.adminOnly': 'Solo se muestran los grupos en los que eres administrador.',
+
   'giveaway.title': 'Sorteo',
   'giveaway.createTitle': 'Nuevo sorteo',
   'giveaway.prizeTitle': 'Título del premio',

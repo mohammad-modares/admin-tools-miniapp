@@ -37,6 +37,7 @@ const mockApi = vi.hoisted(() => ({
   eventCsv: vi.fn(),
   setMyLanguage: vi.fn(),
   myData: vi.fn(),
+  myGroups: vi.fn(),
   publicResult: vi.fn(),
 }));
 
@@ -163,6 +164,9 @@ function setDefaultMocks(): void {
   mockApi.giveaway.mockResolvedValue(GIVEAWAY_DETAIL);
   mockApi.publicResult.mockResolvedValue(PUBLIC_GIVEAWAY);
   mockApi.setMyLanguage.mockResolvedValue({ ok: true });
+  mockApi.myGroups.mockResolvedValue({
+    groups: [{ id: GROUP_ID, title: 'Test Group', plan: 'free', defaultLanguage: 'en' }],
+  });
   mockApi.setGroupLanguage.mockResolvedValue({
     id: GROUP_ID,
     title: 'Test Group',
@@ -393,7 +397,7 @@ describe('no route', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows the welcome screen when opened without a group or tool', async () => {
+  it('shows the welcome screen + group picker when opened without a group or tool', async () => {
     const { unmount } = render(<App />);
     try {
       expect(
@@ -401,7 +405,48 @@ describe('no route', () => {
           'Hi! Add me to a group as an admin and I will run giveaways, polls and events for you. Open the dashboard to start.',
         ),
       ).toBeTruthy();
+      expect(await screen.findByText('Your groups')).toBeTruthy();
+      expect(screen.getByText('Test Group')).toBeTruthy();
+      expect(mockApi.myGroups).toHaveBeenCalled();
       expect(mockApi.dashboard).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('picking a group opens its dashboard', async () => {
+    const { unmount } = render(<App />);
+    try {
+      fireEvent.click(await screen.findByText('Test Group'));
+      await screen.findByText('New Year giveaway');
+      expect(mockApi.dashboard).toHaveBeenCalledWith(GROUP_ID);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('picker shows an empty state when the user administers no groups', async () => {
+    mockApi.myGroups.mockResolvedValue({ groups: [] });
+    const { unmount } = render(<App />);
+    try {
+      expect(
+        await screen.findByText(
+          'No groups yet. Add me to a group as an admin and it will show up here.',
+        ),
+      ).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('picker shows a localized error (never the raw code) when loading fails', async () => {
+    mockApi.myGroups.mockRejectedValue(new MockApiError(0, 'network'));
+    const { unmount } = render(<App />);
+    try {
+      expect(
+        await screen.findByText('Something went wrong. Please try again.'),
+      ).toBeTruthy();
+      expect(screen.queryByText('network')).toBeNull();
     } finally {
       unmount();
     }
