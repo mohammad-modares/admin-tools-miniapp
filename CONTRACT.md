@@ -200,14 +200,19 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
 
 ## Bot (grammY, `server/src/bot.ts`)
 
-- Commands (private chat): `/start` → welcome + dashboard web_app button;
-  `/help`; `/mydata` → summary of the user's stored records;
-  `/mydata delete` → delete the user's records. `/start` in a group
-  carries that group's id in the button URL (`?groupId=<id>`), so the
-  dashboard opens for the right group.
+- Commands (private chat): `/start` → welcome + dashboard button (a
+  plain `url` button to the t.me Mini App link); `/help`; `/mydata` →
+  summary of the user's stored records; `/mydata delete` → delete the
+  user's records. `/start` in a group carries that group's id in a
+  `?startapp=group_<id>` deep link, so the dashboard opens for the
+  right group. NOTE: `web_app` buttons are never used — Telegram rejects
+  them in group messages (`BUTTON_TYPE_INVALID`). All links are `url`
+  buttons to `https://t.me/<botusername>/admintools?startapp=...`
+  (bot username resolved via `getMe()`; the link row is omitted when
+  it cannot be resolved).
 - Group events: `my_chat_member` (bot added) → create/refresh the group
   row, send the welcome message in the guessed group language with a
-  dashboard web_app button (URL `WEBAPP_URL?groupId=<id>`); bot promoted
+  dashboard button (t.me deep link `?startapp=group_<id>`); bot promoted
   member → administrator → re-send the same welcome (adding directly as
   admin sends it once, never twice); bot removed
   → mark group `bot_removed`, stop its jobs, schedule data deletion after
@@ -215,8 +220,8 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
   delete immediately from the dashboard — add `POST /api/group/:id/delete`
   (admin) for that).
 - Tool messages: every published tool gets one bot message in the group
-  with an inline keyboard (Enter / Vote / Coming… + a web_app "Open"
-  button to `WEBAPP_URL?tool=giveaway:<id>` etc.). Callback queries run
+  with an inline keyboard (Enter / Vote / Coming… + a 🔗 `url` button to
+  the t.me deep link `?startapp=<kind>_<id>`). Callback queries run
   the same service functions as the API and then edit the message text
   (live percentages / counters). Message edits are throttled: at most one
   edit per tool message per 30 s (coalesce in memory).
