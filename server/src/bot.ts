@@ -1,0 +1,575 @@
+/**
+ * Telegram bot (grammY): commands, group membership events, tool-message
+ * callbacks, Stars payments.
+ *
+ * Privacy Mode ON: the bot never reads ordinary group message text — there
+ * is no `bot.on('message')` handler for group text and no message-text
+ * storage. Only commands addressed to it, replies to its own messages
+ * (callbacks), membership events and payments.
+ *
+ * All sendMessage / editMessageText calls go through one central queue
+ * (Bot API limits, ~30 msg/s; 429 back-off with retry_after). Group tool
+ * message edits are throttled to at most one per tool message per 30 s
+ * (coalesced in memory).
+ */
+import { Bot, GrammyError, InlineKeyboard } from 'grammy';
+import { matchLanguageCode, type LanguageCode } from '../../src/shared/languages.js';
+import { t } from '../../src/shared/i18n/index.js';
+import { REMOVED_GROUP_RETENTION_DAYS } from '../../src/shared/pricing.js';
+import type { EventRow, GiveawayRow, GroupRow, PollRow } from '../../src/shared/types.js';
+import {
+  activateSubscription,
+  enterGiveaway,
+  eventCounts,
+  pollCounts,
+  quizLeaderboard,
+  setRsvp,
+  votePoll,
+  withdrawGiveaway,
+  type ChatMemberInfo,
+  type InlineKeyboardMarkup,
+  type SendMessageOptions,
+  type TelegramApi,
+} from './services.js';
+import type { Store } from './store.js';
+
+// ---------------------------------------------------------------------------
+// Central send queue (Bot API rate limits)
+// ---------------------------------------------------------------------------
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function retryAfterMs(err: unknown): number | null {
+  if (err instanceof GrammyError && err.error_code === 429) {
+    const retryAfter = (err.parameters as { retry_after?: number } | undefined)?.retry_after;
+    if (typeof retryAfter === 'number') return retryAfter * 1000;
+    return 1000;
+  }
+  return null;
+}
+
+class SendQueue {
+  private tail: Promise<void> = Promise.resolve();
+  private lastAt = 0;
+
+  enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.tail.then(async () => {
+      const wait = 40 - (Date.now() - this.lastAt);
+      if (wait > 0) await sleep(wait);
+      this.lastAt = Date.now();
+      try {
+        return await fn();
+      } catch (err) {
+        const backoff = retryAfterMs(err);
+        if (backoff !== null) {
+          await sleep(backoff);
+          this.lastAt = Date.now();
+          return fn();
+        }
+        throw err;
+      }
+    });
+    this.tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+}
+
+const queues = new WeakMap<Bot, SendQueue>();
+
+function queueFor(bot: Bot): SendQueue {
+  let q = queues.get(bot);
+  if (!q) {
+    q = new SendQueue();
+    queues.set(bot, q);
+  }
+  return q;
+}
+
+/**
+ * A `TelegramApi` backed by a grammY Bot. All sends go through the
+ * central queue; getChatMember goes direct (read-only).
+ */
+export function telegramApiFromBot(bot: Bot): TelegramApi {
+  const queue = queueFor(bot);
+  return {
+    async getChatMember(chatId: number | string, userId: number): Promise<ChatMemberInfo | null> {
+      const member = await bot.api.getChatMember(chatId, userId);
+      const status = member.status as ChatMemberInfo['status'];
+      return {
+        status,
+        isBot: member.user.is_bot,
+        joinedAt: null, // Bot API ChatMember carries no join date
+      };
+    },
+    async sendMessage(chatId: number, text: string, options?: SendMessageOptions) {
+      return queue.enqueue(async () => {
+        const msg = await bot.api.sendMessage(chatId, text, {
+          reply_markup: options?.replyMarkup as never,
+        });
+        return { messageId: msg.message_id };
+      });
+    },
+    async editMessageText(chatId: number, messageId: number, text: string, options?: SendMessageOptions) {
+      await queue.enqueue(async () => {
+        await bot.api.editMessageText(chatId, messageId, text, {
+          reply_markup: options?.replyMarkup as never,
+        });
+      });
+    },
+    async refundStarPayment(userId: number, telegramPaymentChargeId: string): Promise<boolean> {
+      return bot.api.refundStarPayment(userId, telegramPaymentChargeId);
+    },
+    async getChatTitle(chatId: number): Promise<string | null> {
+      try {
+        const chat = await bot.api.getChat(chatId);
+        return 'title' in chat ? (chat.title as string) : null;
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Throttled tool-message edits (max 1 per tool message per 30 s)
+// ---------------------------------------------------------------------------
+
+interface PendingEdit {
+  timer: ReturnType<typeof setTimeout>;
+  text: string;
+  replyMarkup?: InlineKeyboardMarkup;
+}
+
+const lastEditAt = new Map<string, number>();
+const pendingEdits = new Map<string, PendingEdit>();
+
+export function scheduleToolMessageEdit(
+  api: TelegramApi,
+  chatId: number,
+  messageId: number,
+  text: string,
+  replyMarkup?: InlineKeyboardMarkup,
+): void {
+  const key = `${chatId}:${messageId}`;
+  const now = Date.now();
+  const last = lastEditAt.get(key) ?? 0;
+  const elapsed = now - last;
+  if (elapsed >= 30_000) {
+    lastEditAt.set(key, now);
+    void api.editMessageText(chatId, messageId, text, { replyMarkup }).catch(() => {
+      // Best effort — a deleted message must not break the worker.
+    });
+    return;
+  }
+  // Coalesce: keep only the latest text for this message.
+  const existing = pendingEdits.get(key);
+  if (existing) {
+    existing.text = text;
+    existing.replyMarkup = replyMarkup;
+    return;
+  }
+  const timer = setTimeout(() => {
+    pendingEdits.delete(key);
+    lastEditAt.set(key, Date.now());
+    void api
+      .editMessageText(chatId, messageId, text, { replyMarkup })
+      .catch(() => undefined);
+  }, 30_000 - elapsed);
+  pendingEdits.set(key, { timer, text, replyMarkup });
+}
+
+// ---------------------------------------------------------------------------
+// Tool message rendering
+// ---------------------------------------------------------------------------
+
+export type ToolKind = 'giveaway' | 'poll' | 'event';
+
+function webAppToolUrl(webAppUrl: string, kind: ToolKind, id: number): string {
+  return `${webAppUrl}?tool=${kind}:${id}`;
+}
+
+function giveawayKeyboard(webAppUrl: string, giveaway: GiveawayRow): InlineKeyboardMarkup {
+  const rows: InlineKeyboardMarkup['inline_keyboard'] = [];
+  if (giveaway.status === 'active') {
+    rows.push([
+      { text: '🎁', callback_data: `g:enter:${giveaway.id}` },
+      { text: '↩️', callback_data: `g:withdraw:${giveaway.id}` },
+    ]);
+  }
+  rows.push([{ text: '🔗', web_app: { url: webAppToolUrl(webAppUrl, 'giveaway', giveaway.id) } }]);
+  return { inline_keyboard: rows };
+}
+
+function pollKeyboard(webAppUrl: string, poll: PollRow): InlineKeyboardMarkup {
+  const rows: InlineKeyboardMarkup['inline_keyboard'] = [];
+  if (!poll.closed && poll.kind === 'single') {
+    for (let i = 0; i < poll.options.length; i++) {
+      rows.push([{ text: poll.options[i], callback_data: `p:vote:${poll.id}:${i}` }]);
+    }
+  }
+  rows.push([{ text: '🔗', web_app: { url: webAppToolUrl(webAppUrl, 'poll', poll.id) } }]);
+  return { inline_keyboard: rows };
+}
+
+function eventKeyboard(webAppUrl: string, event: EventRow): InlineKeyboardMarkup {
+  const rows: InlineKeyboardMarkup['inline_keyboard'] = [];
+  if (!event.cancelled) {
+    rows.push([
+      { text: '✅', callback_data: `e:rsvp:${event.id}:coming` },
+      { text: '❓', callback_data: `e:rsvp:${event.id}:maybe` },
+      { text: '❌', callback_data: `e:rsvp:${event.id}:not_coming` },
+    ]);
+  }
+  rows.push([{ text: '🔗', web_app: { url: webAppToolUrl(webAppUrl, 'event', event.id) } }]);
+  return { inline_keyboard: rows };
+}
+
+/**
+ * Render the group tool message for a giveaway / poll / event. The button
+ * labels are emoji-only here because the message text itself (built from
+ * i18n strings) carries the meaning; the Mini App holds the full UI.
+ */
+export async function renderToolMessage(
+  store: Store,
+  webAppUrl: string,
+  kind: ToolKind,
+  id: number,
+  lang: LanguageCode,
+): Promise<{ text: string; replyMarkup: InlineKeyboardMarkup } | null> {
+  if (kind === 'giveaway') {
+    const g = store.getGiveaway(id);
+    if (!g) return null;
+    const entries = store.listGiveawayEntries(id).filter((e) => e.status === 'valid');
+    const lines = [
+      `🎁 ${g.title}`,
+      g.description,
+      '',
+      t(lang, 'giveaway.entries', { count: entries.length }),
+      t(lang, 'giveaway.drawAt', { date: g.deadlineAt }),
+      `${t(lang, 'giveaway.commitment')}: ${g.seedCommitment.slice(0, 16)}…`,
+    ];
+    if (g.status === 'drawn') {
+      const winners = entries.filter((e) => e.prizeRole === 'winner');
+      lines.push('', `${t(lang, 'giveaway.winner')}: ${winners.map((w) => w.firstName).join(', ')}`);
+      lines.push(`${t(lang, 'giveaway.revealedSeed')}: ${g.seed}`);
+    }
+    if (g.status === 'cancelled' && g.cancelReason) {
+      lines.push('', g.cancelReason);
+    }
+    return { text: lines.filter((l) => l !== '').join('\n'), replyMarkup: giveawayKeyboard(webAppUrl, g) };
+  }
+  if (kind === 'poll') {
+    const p = store.getPoll(id);
+    if (!p) return null;
+    const { counts, totalVotes } = pollCounts(store, p);
+    const lines = [`📊 ${p.question}`, ''];
+    p.options.forEach((opt, i) => {
+      const pct = totalVotes === 0 ? 0 : Math.round((counts[i] / totalVotes) * 100);
+      const label =
+        p.closed && p.kind === 'quiz' && p.correctOption === i ? `✅ ${opt}` : opt;
+      lines.push(`${label} — ${pct}% (${counts[i]})`);
+    });
+    lines.push('', t(lang, 'poll.totalVotes', { count: totalVotes }));
+    if (p.closed && p.kind === 'quiz' && p.correctOption !== null) {
+      lines.push(t(lang, 'poll.quizClosedAnswer', { answer: p.options[p.correctOption] }));
+      const board = quizLeaderboard(store, p) ?? [];
+      if (board.length > 0) {
+        lines.push('', t(lang, 'poll.leaderboard'));
+        for (const entry of board.slice(0, 5)) {
+          lines.push(`${entry.firstName}: ${entry.points}`);
+        }
+      }
+    }
+    return { text: lines.join('\n'), replyMarkup: pollKeyboard(webAppUrl, p) };
+  }
+  const e = store.getEvent(id);
+  if (!e) return null;
+  const counts = eventCounts(store, e.id);
+  const lines = [
+    `📅 ${e.title}`,
+    e.description,
+    '',
+    `${t(lang, 'rsvp.coming')}: ${counts.coming} · ${t(lang, 'rsvp.maybe')}: ${counts.maybe} · ${t(lang, 'rsvp.waitlist')}: ${counts.waitlist}`,
+    e.startsAt,
+  ];
+  if (e.cancelled) lines.push('', t(lang, 'rsvp.eventCancelled'));
+  return { text: lines.filter((l) => l !== '').join('\n'), replyMarkup: eventKeyboard(webAppUrl, e) };
+}
+
+/** Publish a tool message in the group and remember its message id. */
+export async function publishToolMessage(
+  api: TelegramApi,
+  store: Store,
+  webAppUrl: string,
+  kind: ToolKind,
+  id: number,
+  group: GroupRow,
+): Promise<void> {
+  const rendered = await renderToolMessage(store, webAppUrl, kind, id, group.defaultLanguage);
+  if (!rendered) return;
+  const sent = await api.sendMessage(group.id, rendered.text, {
+    replyMarkup: rendered.replyMarkup,
+  });
+  if (sent.messageId) {
+    store.setToolMessage(kind, id, group.id, sent.messageId);
+  }
+}
+
+/** Re-render a tool message and schedule a throttled edit. */
+export async function refreshToolMessage(
+  api: TelegramApi,
+  store: Store,
+  webAppUrl: string,
+  kind: ToolKind,
+  id: number,
+  group: GroupRow,
+): Promise<void> {
+  const target = store.getToolMessage(kind, id);
+  if (!target) return;
+  const rendered = await renderToolMessage(store, webAppUrl, kind, id, group.defaultLanguage);
+  if (!rendered) return;
+  scheduleToolMessageEdit(api, target.chatId, target.messageId, rendered.text, rendered.replyMarkup);
+}
+
+// ---------------------------------------------------------------------------
+// Bot
+// ---------------------------------------------------------------------------
+
+export function createBot(token: string, store: Store, webAppUrl: string): Bot {
+  const bot = new Bot(token);
+  const api = telegramApiFromBot(bot);
+
+  const dashboardKeyboard = (groupId?: number): InlineKeyboard => {
+    const url = groupId ? `${webAppUrl}?groupId=${groupId}` : webAppUrl;
+    return new InlineKeyboard().webApp('🛠 Admin Tools', url);
+  };
+
+  bot.command('start', async (ctx) => {
+    const lang = matchLanguageCode(ctx.from?.language_code) ?? 'en';
+    if (ctx.from) {
+      store.upsertUser({
+        id: ctx.from.id,
+        firstName: ctx.from.first_name,
+        username: ctx.from.username ?? null,
+        language: lang,
+      });
+    }
+    await ctx.reply(t(lang, 'bot.welcome'), {
+      reply_markup: dashboardKeyboard(),
+    });
+  });
+
+  bot.command('help', async (ctx) => {
+    const lang = matchLanguageCode(ctx.from?.language_code) ?? 'en';
+    await ctx.reply(t(lang, 'bot.help'));
+  });
+
+  bot.command('mydata', async (ctx) => {
+    const userId = ctx.from?.id;
+    if (!userId) return;
+    const lang = matchLanguageCode(ctx.from?.language_code) ?? 'en';
+    const arg = ctx.match.trim().toLowerCase();
+    if (arg === 'delete') {
+      store.deleteUserData(userId);
+      await ctx.reply(t(lang, 'bot.myDataEmpty'));
+      return;
+    }
+    const summary = store.getUserDataSummary(userId);
+    const total = summary.giveawayEntries + summary.pollVotes + summary.eventRsvps + summary.payments;
+    if (total === 0) {
+      await ctx.reply(t(lang, 'bot.myDataEmpty'));
+      return;
+    }
+    const text = [
+      `Giveaway entries: ${summary.giveawayEntries}`,
+      `Poll votes: ${summary.pollVotes}`,
+      `Event RSVPs: ${summary.eventRsvps}`,
+      `Payments: ${summary.payments}`,
+    ].join('\n');
+    await ctx.reply(t(lang, 'bot.myData', { summary: text }));
+  });
+
+  // Group membership events — the only group events the bot watches.
+  bot.on('my_chat_member', async (ctx) => {
+    const chat = ctx.myChatMember.chat;
+    const oldStatus = ctx.myChatMember.old_chat_member.status;
+    const newStatus = ctx.myChatMember.new_chat_member.status;
+    const wasMember = oldStatus === 'member' || oldStatus === 'administrator';
+    const isMember = newStatus === 'member' || newStatus === 'administrator';
+    if (!wasMember && isMember) {
+      // Bot added to a group: create/refresh the group row + welcome.
+      const lang = matchLanguageCode(ctx.from?.language_code) ?? 'en';
+      const existing = store.getGroup(chat.id);
+      const now = new Date().toISOString();
+      const group: GroupRow = existing ?? {
+        id: chat.id,
+        title: 'title' in chat ? (chat.title as string) : `Group ${chat.id}`,
+        defaultLanguage: lang,
+        timezone: 'UTC',
+        plan: 'free',
+        subscriptionEndsAt: null,
+        trialEndsAt: null,
+        status: 'active',
+        createdAt: now,
+      };
+      group.status = 'active';
+      if ('title' in chat) group.title = chat.title as string;
+      store.upsertGroup(group);
+      try {
+        await api.sendMessage(chat.id, t(lang, 'bot.addedToGroup'), {
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: '🛠 Admin Tools', web_app: { url: `${webAppUrl}?groupId=${chat.id}` } }],
+            ],
+          },
+        });
+      } catch {
+        // The bot may lack send rights; the group row is still created.
+      }
+      return;
+    }
+    if (wasMember && !isMember) {
+      // Bot removed: mark the group, stop its jobs, schedule deletion
+      // after the 30-day retention window.
+      const group = store.getGroup(chat.id);
+      if (group) {
+        store.updateGroup(chat.id, { status: 'bot_removed' });
+      }
+      store.cancelJobsForGroup(chat.id);
+      const runAt = new Date(
+        Date.now() + REMOVED_GROUP_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      store.addJob({
+        kind: 'subscription_expiry',
+        targetId: chat.id,
+        groupId: chat.id,
+        runAt,
+        meta: JSON.stringify({ cleanup: true }),
+      });
+    }
+  });
+
+  // Tool-message callbacks — same service functions as the API.
+  bot.on('callback_query:data', async (ctx) => {
+    const data = ctx.callbackQuery.data;
+    const user = ctx.from;
+    if (!user) return;
+    const parts = data.split(':');
+    const kind = parts[0];
+    try {
+      if (kind === 'g') {
+        const giveawayId = Number(parts[2]);
+        const giveaway = store.getGiveaway(giveawayId);
+        if (!giveaway) {
+          await ctx.answerCallbackQuery({ text: 'Not found.' });
+          return;
+        }
+        if (parts[1] === 'enter') {
+          await enterGiveaway(store, api, giveaway, {
+            id: user.id,
+            firstName: user.first_name,
+            username: user.username ?? null,
+          });
+          await ctx.answerCallbackQuery({ text: 'You are in!' });
+        } else if (parts[1] === 'withdraw') {
+          withdrawGiveaway(store, giveaway, user.id);
+          await ctx.answerCallbackQuery({ text: 'Withdrawn.' });
+        } else {
+          return;
+        }
+        const group = store.getGroup(giveaway.groupId);
+        if (group) await refreshToolMessage(api, store, webAppUrl, 'giveaway', giveaway.id, group);
+        return;
+      }
+      if (kind === 'p') {
+        const pollId = Number(parts[2]);
+        const choice = Number(parts[3]);
+        const poll = store.getPoll(pollId);
+        if (!poll) {
+          await ctx.answerCallbackQuery({ text: 'Not found.' });
+          return;
+        }
+        votePoll(store, poll, { id: user.id, firstName: user.first_name }, [choice], 0);
+        await ctx.answerCallbackQuery({ text: 'Vote saved.' });
+        const group = store.getGroup(poll.groupId);
+        if (group) await refreshToolMessage(api, store, webAppUrl, 'poll', poll.id, group);
+        return;
+      }
+      if (kind === 'e') {
+        const eventId = Number(parts[2]);
+        const status = parts[3] as 'coming' | 'maybe' | 'not_coming';
+        const event = store.getEvent(eventId);
+        if (!event) {
+          await ctx.answerCallbackQuery({ text: 'Not found.' });
+          return;
+        }
+        const result = setRsvp(store, event, {
+          id: user.id,
+          firstName: user.first_name,
+          username: user.username ?? null,
+        }, status);
+        if (result.promotedUserId !== null) {
+          const lang = matchLanguageCode(user.language_code) ?? 'en';
+          void api
+            .sendMessage(result.promotedUserId, t(lang, 'rsvp.promoted'))
+            .catch(() => undefined);
+        }
+        await ctx.answerCallbackQuery({
+          text: result.status === 'waitlist' ? 'You joined the waitlist.' : 'Saved.',
+        });
+        const group = store.getGroup(event.groupId);
+        if (group) await refreshToolMessage(api, store, webAppUrl, 'event', event.id, group);
+        return;
+      }
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'generic';
+      await ctx.answerCallbackQuery({ text: code, show_alert: true }).catch(() => undefined);
+    }
+  });
+
+  // Stars: answer the pre-checkout query within 10 s. Only approve
+  // invoices we created and that are still issued.
+  bot.on('pre_checkout_query', async (ctx) => {
+    const payload = ctx.preCheckoutQuery.invoice_payload;
+    const match = /^sub:(-?\d+):[0-9a-f-]{36}$/.exec(payload);
+    const payment = match ? store.getPaymentByPayload(payload) : null;
+    const ok = payment !== null && payment.status === 'issued';
+    await ctx.answerPreCheckoutQuery(ok, {
+      error_message: ok ? undefined : 'This invoice is not valid.',
+    });
+  });
+
+  // Stars: payment succeeded — activate Pro idempotently by charge id.
+  bot.on('message:successful_payment', async (ctx) => {
+    const payment = ctx.message.successful_payment;
+    const payerId = ctx.from?.id;
+    if (!payerId) return;
+    const match = /^sub:(-?\d+):[0-9a-f-]{36}$/.exec(payment.invoice_payload);
+    if (!match) return;
+    const groupId = Number(match[1]);
+    const result = activateSubscription(
+      store,
+      groupId,
+      payerId,
+      payment.telegram_payment_charge_id,
+      payment.invoice_payload,
+    );
+    if (result.activated) {
+      const group = store.getGroup(groupId);
+      const lang = group?.defaultLanguage ?? 'en';
+      const until = group?.subscriptionEndsAt ?? '';
+      await ctx
+        .reply(
+          `${t(lang, 'subscription.activeUntil', { date: until })} — ${payment.total_amount} ⭐`,
+        )
+        .catch(() => undefined);
+    }
+  });
+
+  return bot;
+}

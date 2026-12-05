@@ -1,0 +1,24 @@
+# Admin Tools — Telegram Mini App: Netlify config for the Mini App client.
+#
+# In the Netlify dashboard, import this repo and set the Base directory to
+# `client` — Netlify then reads this file from there.
+#
+# VITE_API_URL is NOT set here: it must be the Render server URL, which
+# only exists after the server is deployed. Set it in the Netlify
+# dashboard (Site settings → Environment variables) BEFORE the first
+# production deploy, e.g. https://admin-tools-server.onrender.com
+# (see README.md). It is baked into the client build at build time.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Vite 7 needs Node 20.19+ / 22.12+; pin 24 to match the server.
+  NODE_VERSION = "24"
+
+# Single-page app: every route (dashboard, /r/:token) serves index.html.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

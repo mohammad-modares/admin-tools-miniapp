@@ -1,0 +1,50 @@
+# Admin Tools — Telegram Mini App: Render Blueprint (free tier)
+#
+# Import this repo as a Blueprint in the Render dashboard
+# (New → Blueprint) and Render creates the web service below.
+# Secrets are never in this file: TELEGRAM_BOT_TOKEN and CRON_SECRET are
+# marked sync:false, so Render asks for them in the dashboard at creation
+# time — paste the bot token from server/.env (never share it anywhere else).
+#
+# PUBLIC_URL is intentionally NOT set here: Render sets RENDER_EXTERNAL_URL
+# automatically and the server uses it as its public URL, so the first
+# deploy already has the right value.
+#
+# WEBAPP_URL and CORS_ORIGINS point at the Netlify client, which does not
+# exist until the client is deployed — set them in the Render dashboard
+# after the Netlify URL is known (see README.md). They are marked
+# sync:false so Blueprint creation prompts for them (leave blank at first
+# import and fill them in afterwards).
+#
+# The external cron (cron-job.org, free) must POST to
+# https://<service>/api/cron/run with header x-cron-secret: <CRON_SECRET>
+# every 5 minutes — Render free sleeps after ~15 min idle, and without the
+# cron the scheduled draws, poll closes and reminders would not run.
+
+services:
+  - type: web
+    name: admin-tools-server
+    runtime: node
+    # The server lives in server/ (package.json, tsconfig, src/).
+    rootDir: server
+    plan: free
+    region: frankfurt
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # Node 24 is required (node:sqlite). Render's default is older,
+      # so pin it explicitly.
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: WEBAPP_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      # Bot runs in long-polling mode inside the server process (default).
+      - key: RUN_BOT
+        value: "true"

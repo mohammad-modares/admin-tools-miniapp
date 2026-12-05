@@ -1,0 +1,1 @@
+{"dependencies":{"grammy":"^1.38.2","tsx":"^4.20.3"},"description":"Standalone runner for the Admin Tools Telegram bot (polling mode). Shares the server's bot logic and store.","name":"admin-tools-bot","private":true,"scripts":{"start":"tsx index.ts"},"type":"module","version":"0.1.0"}
