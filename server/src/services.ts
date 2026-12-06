@@ -149,6 +149,8 @@ export interface TelegramApi {
   unbanChatMember(chatId: number, userId: number): Promise<void>;
   approveChatJoinRequest(chatId: number, userId: number): Promise<void>;
   declineChatJoinRequest(chatId: number, userId: number): Promise<void>;
+  /** Pin a message in a chat (scheduled announcements). */
+  pinChatMessage(chatId: number, messageId: number): Promise<void>;
 }
 
 /** No-op API used when no bot token is configured (bot features disabled). */
@@ -187,6 +189,9 @@ export const NullTelegramApi: TelegramApi = {
     // no-op
   },
   async declineChatJoinRequest(): Promise<void> {
+    // no-op
+  },
+  async pinChatMessage(): Promise<void> {
     // no-op
   },
 };

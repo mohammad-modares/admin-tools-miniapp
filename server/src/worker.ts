@@ -12,6 +12,7 @@ import { t } from '../../src/shared/i18n/index.js';
 import { WINNER_CLAIM_HOURS } from '../../src/shared/pricing.js';
 import type { GiveawayRow } from '../../src/shared/types.js';
 import { refreshToolMessage } from './bot.js';
+import { sendScheduledPost } from './scheduled.js';
 import {
   closePoll,
   dropEventLeavers,
@@ -258,6 +259,8 @@ export async function runDueJobs(
         await handleEventReminder(store, api, job, meta, opts, stats);
       } else if (job.kind === 'subscription_expiry') {
         await handleSubscriptionExpiry(store, api, job, meta);
+      } else if (job.kind === 'scheduled_post') {
+        await sendScheduledPost(store, api, job);
       }
       // A deferred draw throws above after delaying the job; a normal
       // completion lands here. Don't mark a delayed job done.

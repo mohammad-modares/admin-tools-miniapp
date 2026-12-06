@@ -51,6 +51,7 @@ import {
 } from './services.js';
 import type { Store } from './store.js';
 import { runDueJobs, notifyGiveawayWinners, scheduleReplacementCheck } from './worker.js';
+import { registerGrowthRoutes } from './routes/growth.js';
 
 export type { AuthedRequest, RouteContext };
 
@@ -1141,6 +1142,7 @@ export function createApp(
   //   registerModRoutes(app, ctx);      // tools 1, 2, 7 — server/src/routes/mod.ts
   //   registerGrowthRoutes(app, ctx);   // tools 3, 4 — server/src/routes/growth.ts
   //   registerMonetizeRoutes(app, ctx); // tools 5, 6 — server/src/routes/monetize.ts
+  registerGrowthRoutes(app, ctx); // tools 3, 4 — server/src/routes/growth.ts
   void ctx;
 
   // --- cron / worker ---------------------------------------------------------------------

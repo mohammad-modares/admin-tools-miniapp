@@ -29,6 +29,8 @@ export class FakeTelegramApi implements TelegramApi {
   unbanned: Array<{ chatId: number; userId: number }> = [];
   approvedJoinRequests: Array<{ chatId: number; userId: number }> = [];
   declinedJoinRequests: Array<{ chatId: number; userId: number }> = [];
+  /** Pinned messages, recorded for assertions. */
+  pinned: Array<{ chatId: number; messageId: number }> = [];
   private nextMessageId = 100;
 
   setMember(chatId: number | string, userId: number, info: Partial<ChatMemberInfo> & { status: ChatMemberInfo['status'] }): void {
@@ -93,6 +95,10 @@ export class FakeTelegramApi implements TelegramApi {
 
   async declineChatJoinRequest(chatId: number, userId: number): Promise<void> {
     this.declinedJoinRequests.push({ chatId, userId });
+  }
+
+  async pinChatMessage(chatId: number, messageId: number): Promise<void> {
+    this.pinned.push({ chatId, messageId });
   }
 }
 
