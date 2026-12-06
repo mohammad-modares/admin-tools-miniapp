@@ -27,6 +27,7 @@ import {
   votePoll,
   withdrawGiveaway,
   type ChatMemberInfo,
+  type ChatPermissions,
   type InlineKeyboardMarkup,
   type SendMessageOptions,
   type TelegramApi,
@@ -143,6 +144,49 @@ export function telegramApiFromBot(bot: Bot): TelegramApi {
       } catch {
         return null;
       }
+    },
+    // Moderation / membership actions (new tools, Dec 2026). Writes go
+    // through the central queue like sendMessage/editMessageText so Bot
+    // API rate limits (~30 msg/s) and 429 back-off apply to them too.
+    async deleteMessage(chatId: number, messageId: number): Promise<void> {
+      await queue.enqueue(async () => {
+        await bot.api.deleteMessage(chatId, messageId);
+      });
+    },
+    async restrictChatMember(
+      chatId: number,
+      userId: number,
+      permissions: ChatPermissions,
+      untilDate?: number,
+    ): Promise<void> {
+      await queue.enqueue(async () => {
+        await bot.api.restrictChatMember(
+          chatId,
+          userId,
+          permissions,
+          untilDate !== undefined ? { until_date: untilDate } : undefined,
+        );
+      });
+    },
+    async banChatMember(chatId: number, userId: number): Promise<void> {
+      await queue.enqueue(async () => {
+        await bot.api.banChatMember(chatId, userId);
+      });
+    },
+    async unbanChatMember(chatId: number, userId: number): Promise<void> {
+      await queue.enqueue(async () => {
+        await bot.api.unbanChatMember(chatId, userId);
+      });
+    },
+    async approveChatJoinRequest(chatId: number, userId: number): Promise<void> {
+      await queue.enqueue(async () => {
+        await bot.api.approveChatJoinRequest(chatId, userId);
+      });
+    },
+    async declineChatJoinRequest(chatId: number, userId: number): Promise<void> {
+      await queue.enqueue(async () => {
+        await bot.api.declineChatJoinRequest(chatId, userId);
+      });
     },
   };
 }

@@ -26,6 +26,10 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
   (moduleResolution `nodenext`), exactly like Kalameh.
 - All server routes live in `server/src/app.ts` (`createApp(config, store)`),
   all bot logic in `server/src/bot.ts` (`createBot(token, store, webAppUrl)`).
+  New tools (Dec 2026) register via route modules in `server/src/routes/`
+  (`registerXRoutes(app, ctx)` — one import + one call in the marked mount
+  block in `createApp`); shared plumbing is `RouteContext`
+  (`server/src/routeContext.ts`).
 - All storage goes through the `Store` interface in `server/src/store.ts`
   (SQLite primary, JSON fallback) — never raw SQL outside the store.
 - Errors: JSON `{ "error": "<code>" }`, code from the `errors.*` i18n keys
@@ -234,6 +238,14 @@ Draw fairness already written: `server/src/draw.ts` (`generateSeed`,
   `bot.on('message')` handler for group text, no message-text storage.
   Only commands addressed to it, replies to its own messages, membership
   events, callbacks and payments.
+  - **Exception (Dec 2026, anti-spam + analytics):** ONE `bot.on('message')`
+    handler, scoped to groups where anti-spam or analytics is enabled
+    (a bot that is a group admin receives all group messages regardless
+    of Privacy Mode ON). It processes text IN MEMORY ONLY for
+    moderation/FAQ matching and NEVER stores message text. The only thing
+    persisted is aggregate counts (`message_stats`: per-user per-day
+    counts, also used by analytics). Flood control uses an in-memory
+    sliding window, not the DB.
 - Rate limiting: all `api.sendMessage` / `editMessageText` calls go
   through one central queue in `bot.ts` that respects Bot API limits
   (max ~30 msg/s globally; back off on 429 with `retry_after`).
@@ -275,3 +287,102 @@ as Kalameh's store. Data dir `<repo>/server/data` (gitignored).
 - Public result page: fetch `GET /r/:token`, render commitment hash /
   list hash / revealed seed for giveaways (with a copy button) and the
   verify note; no auth, works outside Telegram.
+
+## Seven new tools (Dec 2026)
+
+Build plan: `SEVEN_TOOLS_PLAN.md`. Data layer (types, pricing caps,
+store, `JobKind`, `TelegramApi`, `RouteContext`) landed first; feature
+agents own the routes, bot handlers, worker branches and client.
+
+### Pro gating (§1 of the plan)
+
+Gate in services/app with 403 `pro_required` when a Pro feature is used
+on a free group. Anti-spam, welcome & rules and the moderation log are
+FREE (anti-spam is the acquisition hook); the invite leaderboard is
+FREE, the invite contest (prize draw) is PRO; FAQ is FREE up to
+`faqRulesLimit` rules per group (10 free, unlimited on Pro).
+`PLAN_CAPS` flags (`src/shared/pricing.ts`): `analytics`, `scheduledPosts`,
+`paidMembershipConfig`, `inviteContest` (all false on free, true on Pro)
+and `faqRulesLimit` (10 free, Infinity on Pro).
+
+### Data model (§3 of the plan)
+
+New tables in `server/src/store.ts` (SQLite + JSON fallback, both
+implement every method): `mod_settings` (one row per group, defaults on
+first read — anti-spam off, grace 24 h, flood 5 msgs / 10 s, 3 warnings
+→ 60-min mute, banned words empty, membership 50 Stars / 30 days),
+`mod_warnings`, `mod_log`, `faq_rules`, `message_stats`,
+`scheduled_posts`, `memberships`, `invites`.
+Store methods (exact names — feature agents depend on them):
+`getModSettings` / `updateModSettings`, `addModWarning` /
+`listModWarnings` / `countWarnings`, `addModLog` / `listModLog`,
+`createFaqRule` / `listFaqRules` / `deleteFaqRule`,
+`incrementMessageCount` / `getMessagesPerDay` / `getTopMembers` /
+`getBusyHours` / `getInactiveMembers`, `createScheduledPost` /
+`listScheduledPosts` / `getScheduledPost` / `updateScheduledPost`,
+`upsertMembership` / `getMembership` / `listMemberships`,
+`recordInvite` (no-op when the invitee is already recorded) /
+`getInviteLeaderboard`.
+Shared types (`src/shared/types.ts`): `ModSettingsRow`, `ModWarningRow`,
+`ModLogRow`, `FaqRuleRow`, `ScheduledPostRow`, `MembershipRow`,
+`InviteRow`, plus DTOs `ModSettingsResponse`, `AnalyticsResponse`,
+`ScheduledPostDetail`, `MembershipStatus`, `InviteLeaderboardResponse`,
+`ModLogResponse`, `FaqListResponse`.
+
+Documented deviations from the plan (smallest sensible fixes):
+- `message_stats` carries an extra `hour` column (UTC hour, 0–23) and
+  its key is `(group_id, user_id, day, hour)` instead of the plan's
+  day-only key: `getBusyHours` (required by the plan) cannot be computed
+  from day-only counts. `incrementMessageCount(groupId, userId, day)`
+  keeps its exact 3-arg signature; an optional 4th `hour` argument
+  (default: current UTC hour) lets the bot record the exact hour.
+- `getInactiveMembers` has no true group roster: Telegram has no
+  list-members call for this purpose, so the roster is approximated
+  from users known to the group (message history + giveaway/poll/event
+  participation). Members who never interacted with any tool or message
+  are invisible. `lastActiveAt` is the latest known group-scoped activity
+  timestamp (message day → end of that UTC day; else participation
+  timestamp). `users.lastSeenAt` is deliberately NOT merged in — it is
+  Mini-App-wide and would make a silent member look active.
+- `AnalyticsResponse.membersJoined` counts `invites` rows in the window
+  only — join events are not stored separately and `users` first-seen is
+  not a reliable join signal, so no number is invented.
+
+### Routes (§5 of the plan — exact paths)
+
+`server/src/routes/mod.ts` (tools 1, 2, 7): `GET/PUT
+/api/group/:id/mod-settings`, `POST /api/group/:id/lockdown`, `POST
+/api/group/:id/verify`, `GET /api/group/:id/rules`, `GET
+/api/group/:id/mod-log`, `GET/POST /api/group/:id/faq`, `DELETE
+/api/group/:id/faq/:ruleId`.
+`server/src/routes/growth.ts` (tools 3, 4 — both Pro): `GET
+/api/group/:id/analytics?days=7|30`, `POST/GET /api/group/:id/scheduled-posts`,
+`DELETE /api/group/:id/scheduled-posts/:postId`.
+`server/src/routes/monetize.ts` (tools 5, 6): `PUT
+/api/group/:id/monetization-settings` (Pro), `GET
+/api/group/:id/membership`, `POST /api/group/:id/membership/buy`,
+`POST /api/group/:id/membership/revoke`, `GET /api/group/:id/invites`,
+`POST /api/group/:id/invite-contest/end` (Pro).
+Auth: every route needs `x-telegram-init-data`; admin routes use
+`requireAdmin`, member routes `requireMember`.
+
+### Job kinds (§3/§7 of the plan)
+
+`JobKind` gains `scheduled_post`, `membership_expiry`,
+`invite_contest_end`. Workers: `scheduled_post` sends (and pins) the
+post once, never re-sends a `sent` post; `membership_expiry` marks the
+membership expired and notifies the user (never removes them from the
+group); `invite_contest_end` re-checks the settings flag first and
+no-ops when the contest was disabled or its end date changed.
+
+### TelegramApi additions
+
+`deleteMessage`, `restrictChatMember` (permissions subset +
+optional `untilDate` Unix timestamp), `banChatMember`,
+`unbanChatMember`, `approveChatJoinRequest`, `declineChatJoinRequest`
+(interface + `NullTelegramApi` stubs + grammY adapter in `bot.ts`;
+writes go through the central send queue). `getChat` is NOT in the
+interface — the adapter uses `bot.api.getChat` internally behind the
+existing optional `getChatTitle` method, which both adapters implement.
+`createBot(token, store)`'s signature is unchanged and no new bot
+handlers were added in the data layer — feature agents own those.

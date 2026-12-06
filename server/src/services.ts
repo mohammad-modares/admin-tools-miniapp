@@ -101,6 +101,14 @@ export interface SendMessageOptions {
   parseMode?: 'HTML' | 'Markdown';
 }
 
+/** Chat permissions for restrictChatMember (subset of Bot API ChatPermissions). */
+export interface ChatPermissions {
+  can_send_messages?: boolean;
+  can_send_media_messages?: boolean;
+  can_send_other_messages?: boolean;
+  can_add_web_page_previews?: boolean;
+}
+
 export interface TelegramApi {
   getChatMember(
     chatId: number | string,
@@ -125,6 +133,22 @@ export interface TelegramApi {
    */
   getBotUsername?(): Promise<string | null>;
   getChatTitle?(chatId: number): Promise<string | null>;
+  // -- moderation / membership (new tools, Dec 2026) -------------------------
+  deleteMessage(chatId: number, messageId: number): Promise<void>;
+  /**
+   * Restrict a member (e.g. mute: all permissions false). untilDate is a
+   * Unix timestamp; omit for a restriction without an expiry.
+   */
+  restrictChatMember(
+    chatId: number,
+    userId: number,
+    permissions: ChatPermissions,
+    untilDate?: number,
+  ): Promise<void>;
+  banChatMember(chatId: number, userId: number): Promise<void>;
+  unbanChatMember(chatId: number, userId: number): Promise<void>;
+  approveChatJoinRequest(chatId: number, userId: number): Promise<void>;
+  declineChatJoinRequest(chatId: number, userId: number): Promise<void>;
 }
 
 /** No-op API used when no bot token is configured (bot features disabled). */
@@ -143,6 +167,27 @@ export const NullTelegramApi: TelegramApi = {
   },
   async getBotUsername(): Promise<null> {
     return null;
+  },
+  async getChatTitle(): Promise<null> {
+    return null;
+  },
+  async deleteMessage(): Promise<void> {
+    // no-op
+  },
+  async restrictChatMember(): Promise<void> {
+    // no-op
+  },
+  async banChatMember(): Promise<void> {
+    // no-op
+  },
+  async unbanChatMember(): Promise<void> {
+    // no-op
+  },
+  async approveChatJoinRequest(): Promise<void> {
+    // no-op
+  },
+  async declineChatJoinRequest(): Promise<void> {
+    // no-op
   },
 };
 

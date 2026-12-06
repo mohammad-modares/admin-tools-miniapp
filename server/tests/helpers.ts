@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { GroupRow } from '../../src/shared/types.js';
 import { createStore, type Store } from '../src/store.js';
-import type { ChatMemberInfo, TelegramApi } from '../src/services.js';
+import type { ChatMemberInfo, ChatPermissions, TelegramApi } from '../src/services.js';
 
 /** In-memory fake Telegram API: no network, fully scriptable. */
 export class FakeTelegramApi implements TelegramApi {
@@ -17,6 +17,18 @@ export class FakeTelegramApi implements TelegramApi {
   refundShouldFail = false;
   /** Bot username returned by getBotUsername (null = unresolvable). */
   botUsername: string | null = 'testbot';
+  /** Moderation / membership calls, recorded for assertions. */
+  deletedMessages: Array<{ chatId: number; messageId: number }> = [];
+  restrictions: Array<{
+    chatId: number;
+    userId: number;
+    permissions: ChatPermissions;
+    untilDate?: number;
+  }> = [];
+  banned: Array<{ chatId: number; userId: number }> = [];
+  unbanned: Array<{ chatId: number; userId: number }> = [];
+  approvedJoinRequests: Array<{ chatId: number; userId: number }> = [];
+  declinedJoinRequests: Array<{ chatId: number; userId: number }> = [];
   private nextMessageId = 100;
 
   setMember(chatId: number | string, userId: number, info: Partial<ChatMemberInfo> & { status: ChatMemberInfo['status'] }): void {
@@ -52,6 +64,35 @@ export class FakeTelegramApi implements TelegramApi {
 
   async getBotUsername(): Promise<string | null> {
     return this.botUsername;
+  }
+
+  async deleteMessage(chatId: number, messageId: number): Promise<void> {
+    this.deletedMessages.push({ chatId, messageId });
+  }
+
+  async restrictChatMember(
+    chatId: number,
+    userId: number,
+    permissions: ChatPermissions,
+    untilDate?: number,
+  ): Promise<void> {
+    this.restrictions.push({ chatId, userId, permissions, untilDate });
+  }
+
+  async banChatMember(chatId: number, userId: number): Promise<void> {
+    this.banned.push({ chatId, userId });
+  }
+
+  async unbanChatMember(chatId: number, userId: number): Promise<void> {
+    this.unbanned.push({ chatId, userId });
+  }
+
+  async approveChatJoinRequest(chatId: number, userId: number): Promise<void> {
+    this.approvedJoinRequests.push({ chatId, userId });
+  }
+
+  async declineChatJoinRequest(chatId: number, userId: number): Promise<void> {
+    this.declinedJoinRequests.push({ chatId, userId });
   }
 }
 

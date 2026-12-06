@@ -6,13 +6,20 @@ import type { LanguageCode } from '../../src/shared/languages.js';
 import type {
   EventRow,
   EventRsvpRow,
+  FaqRuleRow,
   GiveawayEntryRow,
   GiveawayRow,
   GroupRow,
+  InviteRow,
   JobRow,
+  MembershipRow,
+  ModLogRow,
+  ModSettingsRow,
+  ModWarningRow,
   PaymentRow,
   PollRow,
   PollVoteRow,
+  ScheduledPostRow,
   ToolSummary,
   UserRow,
 } from '../../src/shared/types.js';
@@ -177,6 +184,68 @@ export interface Store {
   deleteUserData(userId: number): void;
   getUserDataSummary(userId: number): UserDataSummary;
 
+  // -- moderation / welcome / FAQ (new tools, Dec 2026) ----------------------
+  /** Creates the defaults row when the group has none yet. */
+  getModSettings(groupId: number): ModSettingsRow;
+  updateModSettings(groupId: number, patch: Partial<ModSettingsRow>): ModSettingsRow;
+  addModWarning(w: Omit<ModWarningRow, 'id' | 'createdAt'>): number;
+  listModWarnings(groupId: number, limit: number): ModWarningRow[];
+  countWarnings(groupId: number, userId: number): number;
+  addModLog(e: Omit<ModLogRow, 'id' | 'createdAt'>): void;
+  listModLog(groupId: number, limit: number): ModLogRow[];
+  createFaqRule(r: Omit<FaqRuleRow, 'id' | 'createdAt'>): number;
+  listFaqRules(groupId: number): FaqRuleRow[];
+  deleteFaqRule(id: number): void;
+
+  // -- analytics (new tools, Dec 2026) ---------------------------------------
+  incrementMessageCount(groupId: number, userId: number, day: string, hour?: number): void;
+  /** One entry per day in the window (today backwards), zero-filled, ascending. */
+  getMessagesPerDay(groupId: number, days: number): Array<{ day: string; count: number }>;
+  getTopMembers(
+    groupId: number,
+    days: number,
+    limit: number,
+  ): Array<{ userId: number; firstName: string; count: number }>;
+  /** Hour 0–23 UTC, summed over the window; all 24 hours returned. */
+  getBusyHours(groupId: number, days: number): Array<{ hour: number; count: number }>;
+  /**
+   * Members with 0 messages in the window. There is no group member
+   * roster in Telegram (getChatMember is per-user), so the roster is
+   * approximated from users known to this group (message_stats history
+   * + giveaway/poll/event participation); see CONTRACT.md.
+   */
+  getInactiveMembers(
+    groupId: number,
+    days: number,
+  ): Array<{ userId: number; firstName: string; lastActiveAt: string }>;
+
+  // -- scheduled posts (new tools, Dec 2026) ----------------------------------
+  createScheduledPost(
+    p: Omit<ScheduledPostRow, 'id' | 'createdAt' | 'status' | 'sentMessageId'>,
+  ): number;
+  listScheduledPosts(groupId: number): ScheduledPostRow[];
+  getScheduledPost(id: number): ScheduledPostRow | null;
+  updateScheduledPost(
+    id: number,
+    patch: Partial<Pick<ScheduledPostRow, 'status' | 'sentMessageId'>>,
+  ): void;
+
+  // -- paid membership / invites (new tools, Dec 2026) ------------------------
+  upsertMembership(m: MembershipRow): void;
+  getMembership(groupId: number, userId: number): MembershipRow | null;
+  listMemberships(groupId: number): MembershipRow[];
+  /** No-op when the invitee is already recorded for this group. */
+  recordInvite(
+    groupId: number,
+    inviterUserId: number,
+    inviteeUserId: number,
+    joinedAt: string,
+  ): void;
+  getInviteLeaderboard(
+    groupId: number,
+    limit: number,
+  ): Array<{ userId: number; firstName: string; count: number }>;
+
   close(): void;
 }
 
@@ -318,6 +387,97 @@ const SCHEMA = `
     message_id INTEGER NOT NULL,
     PRIMARY KEY (kind, tool_id)
   );
+  -- New tools (Dec 2026). mod_settings is one row per group, created
+  -- with defaults on first read (see getModSettings).
+  CREATE TABLE IF NOT EXISTS mod_settings (
+    group_id INTEGER PRIMARY KEY,
+    anti_spam_enabled INTEGER NOT NULL DEFAULT 0,
+    verify_new_members INTEGER NOT NULL DEFAULT 0,
+    new_member_grace_hours INTEGER NOT NULL DEFAULT 24,
+    restrict_links_new_members INTEGER NOT NULL DEFAULT 1,
+    flood_max_messages INTEGER NOT NULL DEFAULT 5,
+    flood_window_seconds INTEGER NOT NULL DEFAULT 10,
+    warn_threshold INTEGER NOT NULL DEFAULT 3,
+    warn_action TEXT NOT NULL DEFAULT 'mute',
+    mute_minutes INTEGER NOT NULL DEFAULT 60,
+    banned_words TEXT NOT NULL DEFAULT '[]',
+    lockdown INTEGER NOT NULL DEFAULT 0,
+    welcome_enabled INTEGER NOT NULL DEFAULT 0,
+    welcome_text TEXT NOT NULL DEFAULT '',
+    rules_text TEXT NOT NULL DEFAULT '',
+    faq_enabled INTEGER NOT NULL DEFAULT 0,
+    paid_membership_enabled INTEGER NOT NULL DEFAULT 0,
+    membership_price_stars INTEGER NOT NULL DEFAULT 50,
+    membership_days INTEGER NOT NULL DEFAULT 30,
+    invite_contest_enabled INTEGER NOT NULL DEFAULT 0,
+    invite_contest_ends_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS mod_warnings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    action TEXT,
+    warned_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS mod_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    actor_user_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    target_user_id INTEGER,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS faq_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    keywords TEXT NOT NULL DEFAULT '[]',
+    reply TEXT NOT NULL,
+    created_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  -- message_stats stores aggregate counts only — NEVER message text
+  -- (privacy decision, see CONTRACT.md). The plan's day-only key cannot
+  -- support getBusyHours, so the key is (group_id, user_id, day, hour):
+  -- hour is the UTC hour the message was counted in (0–23).
+  CREATE TABLE IF NOT EXISTS message_stats (
+    group_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    hour INTEGER NOT NULL DEFAULT 0,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (group_id, user_id, day, hour)
+  );
+  CREATE TABLE IF NOT EXISTS scheduled_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    send_at TEXT NOT NULL,
+    pin INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_message_id INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS memberships (
+    group_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL,
+    charge_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (group_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    inviter_user_id INTEGER NOT NULL,
+    invitee_user_id INTEGER NOT NULL,
+    joined_at TEXT NOT NULL,
+    UNIQUE (group_id, invitee_user_id)
+  );
 `;
 
 type SqlRow = Record<string, unknown>;
@@ -334,6 +494,57 @@ function parseJsonArray<T>(raw: unknown): T[] {
   } catch {
     return [];
   }
+}
+
+/** The mod_settings defaults from the seven-tools plan (§3/§11). */
+export function defaultModSettings(groupId: number): ModSettingsRow {
+  return {
+    groupId,
+    antiSpamEnabled: false,
+    verifyNewMembers: false,
+    newMemberGraceHours: 24,
+    restrictLinksNewMembers: true,
+    floodMaxMessages: 5,
+    floodWindowSeconds: 10,
+    warnThreshold: 3,
+    warnAction: 'mute',
+    muteMinutes: 60,
+    bannedWords: [],
+    lockdown: false,
+    welcomeEnabled: false,
+    welcomeText: '',
+    rulesText: '',
+    faqEnabled: false,
+    paidMembershipEnabled: false,
+    membershipPriceStars: 50,
+    membershipDays: 30,
+    inviteContestEnabled: false,
+    inviteContestEndsAt: null,
+  };
+}
+
+/** 'YYYY-MM-DD' for `daysBack` days before today (UTC). */
+function dayOffset(daysBack: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - daysBack);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Ascending list of 'YYYY-MM-DD' days covering the last `days` days (incl. today). */
+function windowDays(days: number): string[] {
+  const out: string[] = [];
+  for (let i = days - 1; i >= 0; i--) out.push(dayOffset(i));
+  return out;
+}
+
+/** First day of the window (inclusive) for the last `days` days. */
+function windowStartDay(days: number): string {
+  return dayOffset(Math.max(days, 1) - 1);
+}
+
+/** Last activity as an end-of-day ISO timestamp for a message_stats day. */
+function dayEndIso(day: string): string {
+  return `${day}T23:59:59.999Z`;
 }
 
 class SqliteStore implements Store {
@@ -985,6 +1196,14 @@ class SqliteStore implements Store {
       this.db.prepare('DELETE FROM payments WHERE group_id = ?').run(groupId);
       this.db.prepare('DELETE FROM jobs WHERE group_id = ?').run(groupId);
       this.db.prepare(`DELETE FROM tool_messages WHERE chat_id = ?`).run(groupId);
+      this.db.prepare('DELETE FROM mod_settings WHERE group_id = ?').run(groupId);
+      this.db.prepare('DELETE FROM mod_warnings WHERE group_id = ?').run(groupId);
+      this.db.prepare('DELETE FROM mod_log WHERE group_id = ?').run(groupId);
+      this.db.prepare('DELETE FROM faq_rules WHERE group_id = ?').run(groupId);
+      this.db.prepare('DELETE FROM message_stats WHERE group_id = ?').run(groupId);
+      this.db.prepare('DELETE FROM scheduled_posts WHERE group_id = ?').run(groupId);
+      this.db.prepare('DELETE FROM memberships WHERE group_id = ?').run(groupId);
+      this.db.prepare('DELETE FROM invites WHERE group_id = ?').run(groupId);
       this.db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
       this.db.exec('COMMIT');
     } catch (err) {
@@ -1000,6 +1219,21 @@ class SqliteStore implements Store {
       this.db.prepare('DELETE FROM poll_votes WHERE user_id = ?').run(userId);
       this.db.prepare('DELETE FROM event_rsvps WHERE user_id = ?').run(userId);
       this.db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+      // New tools: warnings against/by the user, log entries involving
+      // them, rules/posts they created, their memberships/invites/stats.
+      this.db
+        .prepare('DELETE FROM mod_warnings WHERE user_id = ? OR warned_by = ?')
+        .run(userId, userId);
+      this.db
+        .prepare('DELETE FROM mod_log WHERE actor_user_id = ? OR target_user_id = ?')
+        .run(userId, userId);
+      this.db.prepare('DELETE FROM faq_rules WHERE created_by = ?').run(userId);
+      this.db.prepare('DELETE FROM message_stats WHERE user_id = ?').run(userId);
+      this.db.prepare('DELETE FROM scheduled_posts WHERE created_by = ?').run(userId);
+      this.db.prepare('DELETE FROM memberships WHERE user_id = ?').run(userId);
+      this.db
+        .prepare('DELETE FROM invites WHERE inviter_user_id = ? OR invitee_user_id = ?')
+        .run(userId, userId);
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
@@ -1018,6 +1252,392 @@ class SqliteStore implements Store {
       eventRsvps: count('SELECT COUNT(*) AS c FROM event_rsvps WHERE user_id = ?'),
       payments: count('SELECT COUNT(*) AS c FROM payments WHERE payer_user_id = ?'),
     };
+  }
+
+  // -- moderation / welcome / FAQ --------------------------------------------
+  getModSettings(groupId: number): ModSettingsRow {
+    const row = this.db
+      .prepare('SELECT * FROM mod_settings WHERE group_id = ?')
+      .get(groupId) as SqlRow | undefined;
+    if (row) return this.rowToModSettings(row);
+    const defaults = defaultModSettings(groupId);
+    this.insertModSettings(defaults);
+    return defaults;
+  }
+
+  private insertModSettings(s: ModSettingsRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO mod_settings (group_id, anti_spam_enabled, verify_new_members,
+           new_member_grace_hours, restrict_links_new_members, flood_max_messages,
+           flood_window_seconds, warn_threshold, warn_action, mute_minutes,
+           banned_words, lockdown, welcome_enabled, welcome_text, rules_text,
+           faq_enabled, paid_membership_enabled, membership_price_stars,
+           membership_days, invite_contest_enabled, invite_contest_ends_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        s.groupId,
+        s.antiSpamEnabled ? 1 : 0,
+        s.verifyNewMembers ? 1 : 0,
+        s.newMemberGraceHours,
+        s.restrictLinksNewMembers ? 1 : 0,
+        s.floodMaxMessages,
+        s.floodWindowSeconds,
+        s.warnThreshold,
+        s.warnAction,
+        s.muteMinutes,
+        JSON.stringify(s.bannedWords),
+        s.lockdown ? 1 : 0,
+        s.welcomeEnabled ? 1 : 0,
+        s.welcomeText,
+        s.rulesText,
+        s.faqEnabled ? 1 : 0,
+        s.paidMembershipEnabled ? 1 : 0,
+        s.membershipPriceStars,
+        s.membershipDays,
+        s.inviteContestEnabled ? 1 : 0,
+        s.inviteContestEndsAt,
+      );
+  }
+
+  updateModSettings(groupId: number, patch: Partial<ModSettingsRow>): ModSettingsRow {
+    // Ensure the row exists so the update always applies to the defaults.
+    this.getModSettings(groupId);
+    const sets: string[] = [];
+    const values: Array<string | number | null> = [];
+    const map: Record<string, string | number | null | undefined> = {
+      anti_spam_enabled: patch.antiSpamEnabled === undefined ? undefined : patch.antiSpamEnabled ? 1 : 0,
+      verify_new_members: patch.verifyNewMembers === undefined ? undefined : patch.verifyNewMembers ? 1 : 0,
+      new_member_grace_hours: patch.newMemberGraceHours,
+      restrict_links_new_members:
+        patch.restrictLinksNewMembers === undefined ? undefined : patch.restrictLinksNewMembers ? 1 : 0,
+      flood_max_messages: patch.floodMaxMessages,
+      flood_window_seconds: patch.floodWindowSeconds,
+      warn_threshold: patch.warnThreshold,
+      warn_action: patch.warnAction,
+      mute_minutes: patch.muteMinutes,
+      banned_words: patch.bannedWords === undefined ? undefined : JSON.stringify(patch.bannedWords),
+      lockdown: patch.lockdown === undefined ? undefined : patch.lockdown ? 1 : 0,
+      welcome_enabled: patch.welcomeEnabled === undefined ? undefined : patch.welcomeEnabled ? 1 : 0,
+      welcome_text: patch.welcomeText,
+      rules_text: patch.rulesText,
+      faq_enabled: patch.faqEnabled === undefined ? undefined : patch.faqEnabled ? 1 : 0,
+      paid_membership_enabled:
+        patch.paidMembershipEnabled === undefined ? undefined : patch.paidMembershipEnabled ? 1 : 0,
+      membership_price_stars: patch.membershipPriceStars,
+      membership_days: patch.membershipDays,
+      invite_contest_enabled:
+        patch.inviteContestEnabled === undefined ? undefined : patch.inviteContestEnabled ? 1 : 0,
+      invite_contest_ends_at: patch.inviteContestEndsAt,
+    };
+    for (const [col, value] of Object.entries(map)) {
+      if (value !== undefined) {
+        sets.push(`${col} = ?`);
+        values.push(value);
+      }
+    }
+    if (sets.length > 0) {
+      this.db.prepare(`UPDATE mod_settings SET ${sets.join(', ')} WHERE group_id = ?`).run(...values, groupId);
+    }
+    const updated = this.db
+      .prepare('SELECT * FROM mod_settings WHERE group_id = ?')
+      .get(groupId) as SqlRow | undefined;
+    if (!updated) throw new Error('mod_settings row just created but not found');
+    return this.rowToModSettings(updated);
+  }
+
+  addModWarning(w: Omit<ModWarningRow, 'id' | 'createdAt'>): number {
+    const info = this.db
+      .prepare(
+        `INSERT INTO mod_warnings (group_id, user_id, reason, action, warned_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(w.groupId, w.userId, w.reason, w.action, w.warnedBy, new Date().toISOString());
+    return Number(info.lastInsertRowid);
+  }
+
+  listModWarnings(groupId: number, limit: number): ModWarningRow[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM mod_warnings WHERE group_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+      )
+      .all(groupId, limit) as SqlRow[];
+    return rows.map((r) => this.rowToModWarning(r));
+  }
+
+  countWarnings(groupId: number, userId: number): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS c FROM mod_warnings WHERE group_id = ? AND user_id = ?')
+      .get(groupId, userId) as SqlRow | undefined;
+    return (row?.c as number | undefined) ?? 0;
+  }
+
+  addModLog(e: Omit<ModLogRow, 'id' | 'createdAt'>): void {
+    this.db
+      .prepare(
+        `INSERT INTO mod_log (group_id, actor_user_id, action, target_user_id, detail, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(e.groupId, e.actorUserId, e.action, e.targetUserId, e.detail, new Date().toISOString());
+  }
+
+  listModLog(groupId: number, limit: number): ModLogRow[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM mod_log WHERE group_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+      )
+      .all(groupId, limit) as SqlRow[];
+    return rows.map((r) => this.rowToModLog(r));
+  }
+
+  createFaqRule(r: Omit<FaqRuleRow, 'id' | 'createdAt'>): number {
+    const info = this.db
+      .prepare(
+        `INSERT INTO faq_rules (group_id, keywords, reply, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(r.groupId, JSON.stringify(r.keywords), r.reply, r.createdBy, new Date().toISOString());
+    return Number(info.lastInsertRowid);
+  }
+
+  listFaqRules(groupId: number): FaqRuleRow[] {
+    const rows = this.db
+      .prepare('SELECT * FROM faq_rules WHERE group_id = ? ORDER BY created_at ASC, id ASC')
+      .all(groupId) as SqlRow[];
+    return rows.map((r) => this.rowToFaqRule(r));
+  }
+
+  deleteFaqRule(id: number): void {
+    this.db.prepare('DELETE FROM faq_rules WHERE id = ?').run(id);
+  }
+
+  // -- analytics ---------------------------------------------------------------
+  incrementMessageCount(groupId: number, userId: number, day: string, hour?: number): void {
+    const h = hour ?? new Date().getUTCHours();
+    this.db
+      .prepare(
+        `INSERT INTO message_stats (group_id, user_id, day, hour, count)
+         VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(group_id, user_id, day, hour) DO UPDATE SET count = count + 1`,
+      )
+      .run(groupId, userId, day, h);
+  }
+
+  getMessagesPerDay(groupId: number, days: number): Array<{ day: string; count: number }> {
+    const start = windowStartDay(days);
+    const rows = this.db
+      .prepare(
+        `SELECT day, SUM(count) AS c FROM message_stats
+         WHERE group_id = ? AND day >= ? GROUP BY day`,
+      )
+      .all(groupId, start) as SqlRow[];
+    const byDay = new Map<string, number>();
+    for (const row of rows) byDay.set(row.day as string, (row.c as number) ?? 0);
+    return windowDays(days).map((day) => ({ day, count: byDay.get(day) ?? 0 }));
+  }
+
+  getTopMembers(
+    groupId: number,
+    days: number,
+    limit: number,
+  ): Array<{ userId: number; firstName: string; count: number }> {
+    const start = windowStartDay(days);
+    const rows = this.db
+      .prepare(
+        `SELECT user_id, SUM(count) AS c FROM message_stats
+         WHERE group_id = ? AND day >= ? GROUP BY user_id ORDER BY c DESC, user_id ASC LIMIT ?`,
+      )
+      .all(groupId, start, limit) as SqlRow[];
+    return rows.map((row) => {
+      const userId = row.user_id as number;
+      const user = this.getUser(userId);
+      return { userId, firstName: user?.firstName ?? '', count: (row.c as number) ?? 0 };
+    });
+  }
+
+  getBusyHours(groupId: number, days: number): Array<{ hour: number; count: number }> {
+    const start = windowStartDay(days);
+    const rows = this.db
+      .prepare(
+        `SELECT hour, SUM(count) AS c FROM message_stats
+         WHERE group_id = ? AND day >= ? GROUP BY hour`,
+      )
+      .all(groupId, start) as SqlRow[];
+    const byHour = new Map<number, number>();
+    for (const row of rows) byHour.set(row.hour as number, (row.c as number) ?? 0);
+    return Array.from({ length: 24 }, (_, hour) => ({ hour, count: byHour.get(hour) ?? 0 }));
+  }
+
+  getInactiveMembers(
+    groupId: number,
+    days: number,
+  ): Array<{ userId: number; firstName: string; lastActiveAt: string }> {
+    const start = windowStartDay(days);
+    // Members active in the window (sent at least one message).
+    const activeRows = this.db
+      .prepare(
+        `SELECT DISTINCT user_id FROM message_stats WHERE group_id = ? AND day >= ?`,
+      )
+      .all(groupId, start) as SqlRow[];
+    const active = new Set<number>(activeRows.map((r) => r.user_id as number));
+    // Roster approximation: everyone known to this group, with their
+    // latest known activity timestamp. No group member roster exists
+    // (getChatMember is per-user), so members who never interacted with
+    // any tool or message are invisible here — see CONTRACT.md.
+    const lastActive = new Map<number, string>();
+    const firstNames = new Map<number, string>();
+    const note = (userId: number, at: string, firstName?: string): void => {
+      const prev = lastActive.get(userId);
+      if (!prev || at > prev) lastActive.set(userId, at);
+      if (firstName && !firstNames.has(userId)) firstNames.set(userId, firstName);
+    };
+    const msgRows = this.db
+      .prepare(
+        `SELECT user_id, MAX(day) AS last_day FROM message_stats WHERE group_id = ? GROUP BY user_id`,
+      )
+      .all(groupId) as SqlRow[];
+    for (const row of msgRows) {
+      note(row.user_id as number, dayEndIso(row.last_day as string));
+    }
+    for (const g of this.listGiveawaysByGroup(groupId)) {
+      for (const e of this.listGiveawayEntries(g.id)) {
+        note(e.userId, e.enteredAt, e.firstName);
+      }
+    }
+    for (const p of this.listPollsByGroup(groupId)) {
+      for (const v of this.listPollVotes(p.id)) {
+        const user = this.getUser(v.userId);
+        note(v.userId, v.votedAt, user?.firstName);
+      }
+    }
+    for (const e of this.listEventsByGroup(groupId)) {
+      for (const r of this.listEventRsvps(e.id)) {
+        note(r.userId, r.updatedAt, r.firstName);
+      }
+    }
+    const out: Array<{ userId: number; firstName: string; lastActiveAt: string }> = [];
+    for (const [userId, lastActiveAt] of lastActive) {
+      if (active.has(userId)) continue;
+      const user = this.getUser(userId);
+      // lastActiveAt is group-scoped activity only (messages /
+      // participation). users.lastSeenAt is Mini-App-wide and would make
+      // a silent member look active, so it is NOT merged in here.
+      out.push({
+        userId,
+        firstName: firstNames.get(userId) ?? user?.firstName ?? '',
+        lastActiveAt,
+      });
+    }
+    out.sort((a, b) => (a.lastActiveAt < b.lastActiveAt ? -1 : 1));
+    return out;
+  }
+
+  // -- scheduled posts ---------------------------------------------------------
+  createScheduledPost(
+    p: Omit<ScheduledPostRow, 'id' | 'createdAt' | 'status' | 'sentMessageId'>,
+  ): number {
+    const info = this.db
+      .prepare(
+        `INSERT INTO scheduled_posts (group_id, text, send_at, pin, status, created_by, created_at, sent_message_id)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?, NULL)`,
+      )
+      .run(p.groupId, p.text, p.sendAt, p.pin ? 1 : 0, p.createdBy, new Date().toISOString());
+    return Number(info.lastInsertRowid);
+  }
+
+  listScheduledPosts(groupId: number): ScheduledPostRow[] {
+    const rows = this.db
+      .prepare('SELECT * FROM scheduled_posts WHERE group_id = ? ORDER BY send_at ASC, id ASC')
+      .all(groupId) as SqlRow[];
+    return rows.map((r) => this.rowToScheduledPost(r));
+  }
+
+  getScheduledPost(id: number): ScheduledPostRow | null {
+    const row = this.db.prepare('SELECT * FROM scheduled_posts WHERE id = ?').get(id) as
+      | SqlRow
+      | undefined;
+    return row ? this.rowToScheduledPost(row) : null;
+  }
+
+  updateScheduledPost(
+    id: number,
+    patch: Partial<Pick<ScheduledPostRow, 'status' | 'sentMessageId'>>,
+  ): void {
+    const sets: string[] = [];
+    const values: Array<string | number | null> = [];
+    const map: Record<string, string | number | null | undefined> = {
+      status: patch.status,
+      sent_message_id: patch.sentMessageId,
+    };
+    for (const [col, value] of Object.entries(map)) {
+      if (value !== undefined) {
+        sets.push(`${col} = ?`);
+        values.push(value);
+      }
+    }
+    if (sets.length === 0) return;
+    this.db.prepare(`UPDATE scheduled_posts SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+  }
+
+  // -- paid membership / invites -------------------------------------------------
+  upsertMembership(m: MembershipRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO memberships (group_id, user_id, expires_at, charge_id, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(group_id, user_id) DO UPDATE SET expires_at = excluded.expires_at,
+           charge_id = excluded.charge_id, status = excluded.status,
+           created_at = excluded.created_at`,
+      )
+      .run(m.groupId, m.userId, m.expiresAt, m.chargeId, m.status, m.createdAt);
+  }
+
+  getMembership(groupId: number, userId: number): MembershipRow | null {
+    const row = this.db
+      .prepare('SELECT * FROM memberships WHERE group_id = ? AND user_id = ?')
+      .get(groupId, userId) as SqlRow | undefined;
+    return row ? this.rowToMembership(row) : null;
+  }
+
+  listMemberships(groupId: number): MembershipRow[] {
+    const rows = this.db
+      .prepare('SELECT * FROM memberships WHERE group_id = ? ORDER BY created_at DESC, user_id ASC')
+      .all(groupId) as SqlRow[];
+    return rows.map((r) => this.rowToMembership(r));
+  }
+
+  recordInvite(
+    groupId: number,
+    inviterUserId: number,
+    inviteeUserId: number,
+    joinedAt: string,
+  ): void {
+    // UNIQUE(group_id, invitee_user_id): a second record for the same
+    // invitee is a no-op — the first inviter keeps the credit.
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO invites (group_id, inviter_user_id, invitee_user_id, joined_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(groupId, inviterUserId, inviteeUserId, joinedAt);
+  }
+
+  getInviteLeaderboard(
+    groupId: number,
+    limit: number,
+  ): Array<{ userId: number; firstName: string; count: number }> {
+    const rows = this.db
+      .prepare(
+        `SELECT inviter_user_id AS user_id, COUNT(*) AS c FROM invites
+         WHERE group_id = ? GROUP BY inviter_user_id ORDER BY c DESC, user_id ASC LIMIT ?`,
+      )
+      .all(groupId, limit) as SqlRow[];
+    return rows.map((row) => {
+      const userId = row.user_id as number;
+      const user = this.getUser(userId);
+      return { userId, firstName: user?.firstName ?? '', count: (row.c as number) ?? 0 };
+    });
   }
 
   close(): void {
@@ -1174,6 +1794,92 @@ class SqliteStore implements Store {
       meta: (row.meta as string | null) ?? undefined,
     };
   }
+
+  private rowToModSettings(row: SqlRow): ModSettingsRow {
+    return {
+      groupId: row.group_id as number,
+      antiSpamEnabled: bool(row.anti_spam_enabled),
+      verifyNewMembers: bool(row.verify_new_members),
+      newMemberGraceHours: row.new_member_grace_hours as number,
+      restrictLinksNewMembers: bool(row.restrict_links_new_members),
+      floodMaxMessages: row.flood_max_messages as number,
+      floodWindowSeconds: row.flood_window_seconds as number,
+      warnThreshold: row.warn_threshold as number,
+      warnAction: row.warn_action as ModSettingsRow['warnAction'],
+      muteMinutes: row.mute_minutes as number,
+      bannedWords: parseJsonArray<string>(row.banned_words),
+      lockdown: bool(row.lockdown),
+      welcomeEnabled: bool(row.welcome_enabled),
+      welcomeText: row.welcome_text as string,
+      rulesText: row.rules_text as string,
+      faqEnabled: bool(row.faq_enabled),
+      paidMembershipEnabled: bool(row.paid_membership_enabled),
+      membershipPriceStars: row.membership_price_stars as number,
+      membershipDays: row.membership_days as number,
+      inviteContestEnabled: bool(row.invite_contest_enabled),
+      inviteContestEndsAt: (row.invite_contest_ends_at as string | null) ?? null,
+    };
+  }
+
+  private rowToModWarning(row: SqlRow): ModWarningRow {
+    return {
+      id: row.id as number,
+      groupId: row.group_id as number,
+      userId: row.user_id as number,
+      reason: row.reason as string,
+      action: (row.action as string | null) ?? null,
+      warnedBy: row.warned_by as number,
+      createdAt: row.created_at as string,
+    };
+  }
+
+  private rowToModLog(row: SqlRow): ModLogRow {
+    return {
+      id: row.id as number,
+      groupId: row.group_id as number,
+      actorUserId: row.actor_user_id as number,
+      action: row.action as string,
+      targetUserId: row.target_user_id === null ? null : (row.target_user_id as number),
+      detail: row.detail as string,
+      createdAt: row.created_at as string,
+    };
+  }
+
+  private rowToFaqRule(row: SqlRow): FaqRuleRow {
+    return {
+      id: row.id as number,
+      groupId: row.group_id as number,
+      keywords: parseJsonArray<string>(row.keywords),
+      reply: row.reply as string,
+      createdBy: row.created_by as number,
+      createdAt: row.created_at as string,
+    };
+  }
+
+  private rowToScheduledPost(row: SqlRow): ScheduledPostRow {
+    return {
+      id: row.id as number,
+      groupId: row.group_id as number,
+      text: row.text as string,
+      sendAt: row.send_at as string,
+      pin: bool(row.pin),
+      status: row.status as ScheduledPostRow['status'],
+      createdBy: row.created_by as number,
+      createdAt: row.created_at as string,
+      sentMessageId: row.sent_message_id === null ? null : (row.sent_message_id as number),
+    };
+  }
+
+  private rowToMembership(row: SqlRow): MembershipRow {
+    return {
+      groupId: row.group_id as number,
+      userId: row.user_id as number,
+      expiresAt: row.expires_at as string,
+      chargeId: row.charge_id as string,
+      status: row.status as MembershipRow['status'],
+      createdAt: row.created_at as string,
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1201,6 +1907,20 @@ interface JsonData {
   nextEventId: number;
   nextPaymentId: number;
   nextJobId: number;
+  // -- new tools (Dec 2026) ------------------------------------------------
+  modSettings: Record<string, ModSettingsRow>;
+  modWarnings: ModWarningRow[];
+  modLog: ModLogRow[];
+  faqRules: FaqRuleRow[];
+  messageStats: Array<{ groupId: number; userId: number; day: string; hour: number; count: number }>;
+  scheduledPosts: ScheduledPostRow[];
+  memberships: MembershipRow[];
+  invites: InviteRow[];
+  nextModWarningId: number;
+  nextModLogId: number;
+  nextFaqRuleId: number;
+  nextScheduledPostId: number;
+  nextInviteId: number;
 }
 
 function emptyJsonData(): JsonData {
@@ -1221,10 +1941,25 @@ function emptyJsonData(): JsonData {
     nextEventId: 1,
     nextPaymentId: 1,
     nextJobId: 1,
+    modSettings: {},
+    modWarnings: [],
+    modLog: [],
+    faqRules: [],
+    messageStats: [],
+    scheduledPosts: [],
+    memberships: [],
+    invites: [],
+    nextModWarningId: 1,
+    nextModLogId: 1,
+    nextFaqRuleId: 1,
+    nextScheduledPostId: 1,
+    nextInviteId: 1,
   };
 }
 
-class JsonStore implements Store {
+/** JSON fallback backend. Exported so tests can exercise it directly
+ * (createStore picks SQLite whenever node:sqlite loads). */
+export class JsonStore implements Store {
   private file: string;
   private data: JsonData;
 
@@ -1605,6 +2340,14 @@ class JsonStore implements Store {
       if (this.data.toolMessages[key].chatId === groupId) delete this.data.toolMessages[key];
     }
     delete this.data.groups[String(groupId)];
+    delete this.data.modSettings[String(groupId)];
+    this.data.modWarnings = this.data.modWarnings.filter((w) => w.groupId !== groupId);
+    this.data.modLog = this.data.modLog.filter((e) => e.groupId !== groupId);
+    this.data.faqRules = this.data.faqRules.filter((r) => r.groupId !== groupId);
+    this.data.messageStats = this.data.messageStats.filter((s) => s.groupId !== groupId);
+    this.data.scheduledPosts = this.data.scheduledPosts.filter((p) => p.groupId !== groupId);
+    this.data.memberships = this.data.memberships.filter((m) => m.groupId !== groupId);
+    this.data.invites = this.data.invites.filter((i) => i.groupId !== groupId);
     this.flush();
   }
 
@@ -1613,6 +2356,19 @@ class JsonStore implements Store {
     this.data.pollVotes = this.data.pollVotes.filter((v) => v.userId !== userId);
     this.data.eventRsvps = this.data.eventRsvps.filter((r) => r.userId !== userId);
     delete this.data.users[String(userId)];
+    this.data.modWarnings = this.data.modWarnings.filter(
+      (w) => w.userId !== userId && w.warnedBy !== userId,
+    );
+    this.data.modLog = this.data.modLog.filter(
+      (e) => e.actorUserId !== userId && e.targetUserId !== userId,
+    );
+    this.data.faqRules = this.data.faqRules.filter((r) => r.createdBy !== userId);
+    this.data.messageStats = this.data.messageStats.filter((s) => s.userId !== userId);
+    this.data.scheduledPosts = this.data.scheduledPosts.filter((p) => p.createdBy !== userId);
+    this.data.memberships = this.data.memberships.filter((m) => m.userId !== userId);
+    this.data.invites = this.data.invites.filter(
+      (i) => i.inviterUserId !== userId && i.inviteeUserId !== userId,
+    );
     this.flush();
   }
 
@@ -1623,6 +2379,275 @@ class JsonStore implements Store {
       eventRsvps: this.data.eventRsvps.filter((r) => r.userId === userId).length,
       payments: this.data.payments.filter((p) => p.payerUserId === userId).length,
     };
+  }
+
+  // -- moderation / welcome / FAQ --------------------------------------------
+  getModSettings(groupId: number): ModSettingsRow {
+    const existing = this.data.modSettings[String(groupId)];
+    if (existing) return { ...existing, bannedWords: [...existing.bannedWords] };
+    const defaults = defaultModSettings(groupId);
+    this.data.modSettings[String(groupId)] = defaults;
+    this.flush();
+    return { ...defaults, bannedWords: [] };
+  }
+
+  updateModSettings(groupId: number, patch: Partial<ModSettingsRow>): ModSettingsRow {
+    const current = this.getModSettings(groupId);
+    const updated: ModSettingsRow = {
+      ...current,
+      ...patch,
+      groupId,
+      bannedWords:
+        patch.bannedWords === undefined ? [...current.bannedWords] : [...patch.bannedWords],
+    };
+    this.data.modSettings[String(groupId)] = updated;
+    this.flush();
+    return { ...updated, bannedWords: [...updated.bannedWords] };
+  }
+
+  addModWarning(w: Omit<ModWarningRow, 'id' | 'createdAt'>): number {
+    const id = this.data.nextModWarningId++;
+    this.data.modWarnings.push({ ...w, id, createdAt: new Date().toISOString() });
+    this.flush();
+    return id;
+  }
+
+  listModWarnings(groupId: number, limit: number): ModWarningRow[] {
+    return this.data.modWarnings
+      .filter((w) => w.groupId === groupId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1) || b.id - a.id)
+      .slice(0, limit)
+      .map((w) => ({ ...w }));
+  }
+
+  countWarnings(groupId: number, userId: number): number {
+    return this.data.modWarnings.filter((w) => w.groupId === groupId && w.userId === userId).length;
+  }
+
+  addModLog(e: Omit<ModLogRow, 'id' | 'createdAt'>): void {
+    const id = this.data.nextModLogId++;
+    this.data.modLog.push({ ...e, id, createdAt: new Date().toISOString() });
+    this.flush();
+  }
+
+  listModLog(groupId: number, limit: number): ModLogRow[] {
+    return this.data.modLog
+      .filter((e) => e.groupId === groupId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1) || b.id - a.id)
+      .slice(0, limit)
+      .map((e) => ({ ...e }));
+  }
+
+  createFaqRule(r: Omit<FaqRuleRow, 'id' | 'createdAt'>): number {
+    const id = this.data.nextFaqRuleId++;
+    this.data.faqRules.push({ ...r, keywords: [...r.keywords], id, createdAt: new Date().toISOString() });
+    this.flush();
+    return id;
+  }
+
+  listFaqRules(groupId: number): FaqRuleRow[] {
+    return this.data.faqRules
+      .filter((r) => r.groupId === groupId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1) || a.id - b.id)
+      .map((r) => ({ ...r, keywords: [...r.keywords] }));
+  }
+
+  deleteFaqRule(id: number): void {
+    this.data.faqRules = this.data.faqRules.filter((r) => r.id !== id);
+    this.flush();
+  }
+
+  // -- analytics ---------------------------------------------------------------
+  incrementMessageCount(groupId: number, userId: number, day: string, hour?: number): void {
+    const h = hour ?? new Date().getUTCHours();
+    const existing = this.data.messageStats.find(
+      (s) => s.groupId === groupId && s.userId === userId && s.day === day && s.hour === h,
+    );
+    if (existing) existing.count += 1;
+    else this.data.messageStats.push({ groupId, userId, day, hour: h, count: 1 });
+    this.flush();
+  }
+
+  getMessagesPerDay(groupId: number, days: number): Array<{ day: string; count: number }> {
+    const start = windowStartDay(days);
+    const byDay = new Map<string, number>();
+    for (const s of this.data.messageStats) {
+      if (s.groupId !== groupId || s.day < start) continue;
+      byDay.set(s.day, (byDay.get(s.day) ?? 0) + s.count);
+    }
+    return windowDays(days).map((day) => ({ day, count: byDay.get(day) ?? 0 }));
+  }
+
+  getTopMembers(
+    groupId: number,
+    days: number,
+    limit: number,
+  ): Array<{ userId: number; firstName: string; count: number }> {
+    const start = windowStartDay(days);
+    const totals = new Map<number, number>();
+    for (const s of this.data.messageStats) {
+      if (s.groupId !== groupId || s.day < start) continue;
+      totals.set(s.userId, (totals.get(s.userId) ?? 0) + s.count);
+    }
+    return [...totals.entries()]
+      .map(([userId, count]) => ({
+        userId,
+        firstName: this.data.users[String(userId)]?.firstName ?? '',
+        count,
+      }))
+      .sort((a, b) => b.count - a.count || a.userId - b.userId)
+      .slice(0, limit);
+  }
+
+  getBusyHours(groupId: number, days: number): Array<{ hour: number; count: number }> {
+    const start = windowStartDay(days);
+    const byHour = new Map<number, number>();
+    for (const s of this.data.messageStats) {
+      if (s.groupId !== groupId || s.day < start) continue;
+      byHour.set(s.hour, (byHour.get(s.hour) ?? 0) + s.count);
+    }
+    return Array.from({ length: 24 }, (_, hour) => ({ hour, count: byHour.get(hour) ?? 0 }));
+  }
+
+  getInactiveMembers(
+    groupId: number,
+    days: number,
+  ): Array<{ userId: number; firstName: string; lastActiveAt: string }> {
+    const start = windowStartDay(days);
+    const active = new Set<number>();
+    for (const s of this.data.messageStats) {
+      if (s.groupId === groupId && s.day >= start) active.add(s.userId);
+    }
+    // Same roster approximation as the SQLite backend (see above).
+    const lastActive = new Map<number, string>();
+    const firstNames = new Map<number, string>();
+    const note = (userId: number, at: string, firstName?: string): void => {
+      const prev = lastActive.get(userId);
+      if (!prev || at > prev) lastActive.set(userId, at);
+      if (firstName && !firstNames.has(userId)) firstNames.set(userId, firstName);
+    };
+    for (const s of this.data.messageStats) {
+      if (s.groupId === groupId) note(s.userId, dayEndIso(s.day));
+    }
+    for (const g of this.listGiveawaysByGroup(groupId)) {
+      for (const e of this.listGiveawayEntries(g.id)) note(e.userId, e.enteredAt, e.firstName);
+    }
+    for (const p of this.listPollsByGroup(groupId)) {
+      for (const v of this.listPollVotes(p.id)) {
+        note(v.userId, v.votedAt, this.data.users[String(v.userId)]?.firstName);
+      }
+    }
+    for (const e of this.listEventsByGroup(groupId)) {
+      for (const r of this.listEventRsvps(e.id)) note(r.userId, r.updatedAt, r.firstName);
+    }
+    const out: Array<{ userId: number; firstName: string; lastActiveAt: string }> = [];
+    for (const [userId, lastActiveAt] of lastActive) {
+      if (active.has(userId)) continue;
+      const user = this.data.users[String(userId)];
+      // lastActiveAt is group-scoped activity only (messages /
+      // participation). users.lastSeenAt is Mini-App-wide and would make
+      // a silent member look active, so it is NOT merged in here.
+      out.push({
+        userId,
+        firstName: firstNames.get(userId) ?? user?.firstName ?? '',
+        lastActiveAt,
+      });
+    }
+    out.sort((a, b) => (a.lastActiveAt < b.lastActiveAt ? -1 : 1));
+    return out;
+  }
+
+  // -- scheduled posts ---------------------------------------------------------
+  createScheduledPost(
+    p: Omit<ScheduledPostRow, 'id' | 'createdAt' | 'status' | 'sentMessageId'>,
+  ): number {
+    const id = this.data.nextScheduledPostId++;
+    this.data.scheduledPosts.push({
+      ...p,
+      id,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      sentMessageId: null,
+    });
+    this.flush();
+    return id;
+  }
+
+  listScheduledPosts(groupId: number): ScheduledPostRow[] {
+    return this.data.scheduledPosts
+      .filter((p) => p.groupId === groupId)
+      .sort((a, b) => (a.sendAt < b.sendAt ? -1 : 1) || a.id - b.id)
+      .map((p) => ({ ...p }));
+  }
+
+  getScheduledPost(id: number): ScheduledPostRow | null {
+    const found = this.data.scheduledPosts.find((p) => p.id === id);
+    return found ? { ...found } : null;
+  }
+
+  updateScheduledPost(
+    id: number,
+    patch: Partial<Pick<ScheduledPostRow, 'status' | 'sentMessageId'>>,
+  ): void {
+    const p = this.data.scheduledPosts.find((x) => x.id === id);
+    if (p) Object.assign(p, patch);
+    this.flush();
+  }
+
+  // -- paid membership / invites -------------------------------------------------
+  upsertMembership(m: MembershipRow): void {
+    const existing = this.data.memberships.find(
+      (x) => x.groupId === m.groupId && x.userId === m.userId,
+    );
+    if (existing) Object.assign(existing, m);
+    else this.data.memberships.push({ ...m });
+    this.flush();
+  }
+
+  getMembership(groupId: number, userId: number): MembershipRow | null {
+    const found = this.data.memberships.find((m) => m.groupId === groupId && m.userId === userId);
+    return found ? { ...found } : null;
+  }
+
+  listMemberships(groupId: number): MembershipRow[] {
+    return this.data.memberships
+      .filter((m) => m.groupId === groupId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1) || a.userId - b.userId)
+      .map((m) => ({ ...m }));
+  }
+
+  recordInvite(
+    groupId: number,
+    inviterUserId: number,
+    inviteeUserId: number,
+    joinedAt: string,
+  ): void {
+    const already = this.data.invites.some(
+      (i) => i.groupId === groupId && i.inviteeUserId === inviteeUserId,
+    );
+    if (already) return; // no-op: the first inviter keeps the credit
+    const id = this.data.nextInviteId++;
+    this.data.invites.push({ id, groupId, inviterUserId, inviteeUserId, joinedAt });
+    this.flush();
+  }
+
+  getInviteLeaderboard(
+    groupId: number,
+    limit: number,
+  ): Array<{ userId: number; firstName: string; count: number }> {
+    const totals = new Map<number, number>();
+    for (const i of this.data.invites) {
+      if (i.groupId !== groupId) continue;
+      totals.set(i.inviterUserId, (totals.get(i.inviterUserId) ?? 0) + 1);
+    }
+    return [...totals.entries()]
+      .map(([userId, count]) => ({
+        userId,
+        firstName: this.data.users[String(userId)]?.firstName ?? '',
+        count,
+      }))
+      .sort((a, b) => b.count - a.count || a.userId - b.userId)
+      .slice(0, limit);
   }
 
   close(): void {
