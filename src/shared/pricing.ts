@@ -37,6 +37,17 @@ export interface PlanCaps {
   seniorityCondition: boolean;
   excludeRecentWinners: boolean;
   publicPageBrandingRemoved: boolean;
+  // -- new tools (Dec 2026) ------------------------------------------------
+  /** Tool 3: analytics (messages per day / top members / busy hours). */
+  analytics: boolean;
+  /** Tool 4: scheduled announcements. */
+  scheduledPosts: boolean;
+  /** Tool 5: configuring paid membership (selling memberships). */
+  paidMembershipConfig: boolean;
+  /** Tool 6: invite contest (prize draw). The leaderboard itself is free. */
+  inviteContest: boolean;
+  /** Tool 7: max FAQ auto-reply rules per group (Infinity = unlimited). */
+  faqRulesLimit: number;
 }
 
 export const PLAN_CAPS: Record<Plan, PlanCaps> = {
@@ -52,6 +63,15 @@ export const PLAN_CAPS: Record<Plan, PlanCaps> = {
     seniorityCondition: false,
     excludeRecentWinners: false,
     publicPageBrandingRemoved: false,
+    // New tools (§1 of the seven-tools plan): anti-spam, welcome/rules
+    // and the moderation log are free; analytics, scheduled posts, paid
+    // membership config and invite contests are Pro; FAQ is free up to
+    // 10 rules per group.
+    analytics: false,
+    scheduledPosts: false,
+    paidMembershipConfig: false,
+    inviteContest: false,
+    faqRulesLimit: 10,
   },
   pro: {
     maxActiveGiveaways: Number.POSITIVE_INFINITY,
@@ -65,6 +85,11 @@ export const PLAN_CAPS: Record<Plan, PlanCaps> = {
     seniorityCondition: true,
     excludeRecentWinners: true,
     publicPageBrandingRemoved: true,
+    analytics: true,
+    scheduledPosts: true,
+    paidMembershipConfig: true,
+    inviteContest: true,
+    faqRulesLimit: Number.POSITIVE_INFINITY,
   },
 };
 

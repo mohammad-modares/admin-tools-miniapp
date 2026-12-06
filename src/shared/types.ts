@@ -22,7 +22,10 @@ export type JobKind =
   | 'giveaway_draw'
   | 'poll_close'
   | 'event_reminder'
-  | 'subscription_expiry';
+  | 'subscription_expiry'
+  | 'scheduled_post'
+  | 'membership_expiry'
+  | 'invite_contest_end';
 
 export type JobStatus = 'pending' | 'done' | 'failed';
 
@@ -193,6 +196,106 @@ export interface JobRow {
 }
 
 // ---------------------------------------------------------------------------
+// New tools (Dec 2026): moderation, welcome/rules, FAQ, analytics,
+// scheduled posts, paid membership, invites
+// ---------------------------------------------------------------------------
+
+/** One row per group; created with defaults on first read. */
+export interface ModSettingsRow {
+  groupId: number;
+  antiSpamEnabled: boolean;
+  verifyNewMembers: boolean;
+  /** Hours after joining during which link restrictions apply to new members. */
+  newMemberGraceHours: number;
+  restrictLinksNewMembers: boolean;
+  floodMaxMessages: number;
+  floodWindowSeconds: number;
+  /** Warnings before warnAction fires. */
+  warnThreshold: number;
+  warnAction: 'mute' | 'ban' | 'kick';
+  /** Minutes a warn-action mute lasts. */
+  muteMinutes: number;
+  /** Case-insensitive substring matches (lowercased at match time). */
+  bannedWords: string[];
+  lockdown: boolean;
+  welcomeEnabled: boolean;
+  welcomeText: string;
+  rulesText: string;
+  faqEnabled: boolean;
+  paidMembershipEnabled: boolean;
+  membershipPriceStars: number;
+  membershipDays: number;
+  inviteContestEnabled: boolean;
+  /** ISO timestamp when the invite contest ends; null when no contest. */
+  inviteContestEndsAt: string | null;
+}
+
+export interface ModWarningRow {
+  id: number;
+  groupId: number;
+  userId: number;
+  reason: string;
+  /** The action applied with this warning, if any (e.g. 'mute'|'ban'|'kick'|'delete'). */
+  action: string | null;
+  warnedBy: number;
+  createdAt: string;
+}
+
+export interface ModLogRow {
+  id: number;
+  groupId: number;
+  actorUserId: number;
+  action: string;
+  targetUserId: number | null;
+  detail: string;
+  createdAt: string;
+}
+
+export interface FaqRuleRow {
+  id: number;
+  groupId: number;
+  /** Keywords matched case-insensitively (substring) against message text. */
+  keywords: string[];
+  reply: string;
+  createdBy: number;
+  createdAt: string;
+}
+
+export type ScheduledPostStatus = 'pending' | 'sent' | 'cancelled';
+
+export interface ScheduledPostRow {
+  id: number;
+  groupId: number;
+  text: string;
+  /** ISO timestamp when the post should be sent. */
+  sendAt: string;
+  pin: boolean;
+  status: ScheduledPostStatus;
+  createdBy: number;
+  createdAt: string;
+  sentMessageId: number | null;
+}
+
+export type MembershipStatusKind = 'active' | 'expired';
+
+export interface MembershipRow {
+  groupId: number;
+  userId: number;
+  expiresAt: string;
+  chargeId: string;
+  status: MembershipStatusKind;
+  createdAt: string;
+}
+
+export interface InviteRow {
+  id: number;
+  groupId: number;
+  inviterUserId: number;
+  inviteeUserId: number;
+  joinedAt: string;
+}
+
+// ---------------------------------------------------------------------------
 // API shapes
 // ---------------------------------------------------------------------------
 
@@ -303,4 +406,47 @@ export interface SubscriptionResponse {
   priceStars: number;
   /** Telegram charge id of the group's latest confirmed payment (for refunds). Null when none. */
   lastChargeId: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// API DTOs for the new tools (Dec 2026)
+// ---------------------------------------------------------------------------
+
+/** GET/PUT /api/group/:id/mod-settings — the row itself is the response. */
+export type ModSettingsResponse = ModSettingsRow;
+
+export interface AnalyticsResponse {
+  messagesPerDay: Array<{ day: string; count: number }>;
+  topMembers: Array<{ userId: number; firstName: string; count: number }>;
+  /** Message counts by hour of day (0–23 UTC; the client renders in the group's timezone). */
+  busyHours: Array<{ hour: number; count: number }>;
+  inactive: Array<{ userId: number; firstName: string; lastActiveAt: string }>;
+  /**
+   * Joins in the window, counted from recorded `invites` rows. Join
+   * events are NOT stored separately, and `users` first-seen is not a
+   * reliable join signal, so this is invites only — see the plan (§3).
+   */
+  membersJoined: number;
+}
+
+/** A scheduled post as returned by the API (the row itself). */
+export type ScheduledPostDetail = ScheduledPostRow;
+
+export interface MembershipStatus {
+  active: boolean;
+  /** ISO timestamp when the membership expires; null when none. */
+  expiresAt: string | null;
+}
+
+export interface InviteLeaderboardResponse {
+  leaders: Array<{ userId: number; firstName: string; count: number }>;
+  contest: { enabled: boolean; endsAt: string | null } | null;
+}
+
+export interface ModLogResponse {
+  entries: ModLogRow[];
+}
+
+export interface FaqListResponse {
+  rules: FaqRuleRow[];
 }
