@@ -208,6 +208,11 @@ export function telegramApiFromBot(bot: Bot): TelegramApi {
         await bot.api.declineChatJoinRequest(chatId, userId);
       });
     },
+    async pinChatMessage(chatId: number, messageId: number): Promise<void> {
+      await queue.enqueue(async () => {
+        await bot.api.pinChatMessage(chatId, messageId);
+      });
+    },
   };
 }
 

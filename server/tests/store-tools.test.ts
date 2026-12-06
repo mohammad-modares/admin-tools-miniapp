@@ -406,6 +406,14 @@ describe.each(backends)('store tools ($name)', ({ make }) => {
       ]);
       expect(store.getInviteLeaderboard(GROUP_ID, 1)).toHaveLength(1);
       expect(store.getInviteLeaderboard(GROUP_ID, 1)[0].userId).toBe(USER2.id);
+      // listInvites: all recorded rows for the group (the duplicate
+      // recordInvite above was a no-op, so exactly 3 rows).
+      const invites = store.listInvites(GROUP_ID);
+      expect(invites).toHaveLength(3);
+      expect(invites.map((i) => i.inviteeUserId)).toEqual([10, 11, 12]);
+      expect(invites[0].joinedAt).toBe(joinedAt);
+      expect(invites[0].inviterUserId).toBe(USER2.id);
+      expect(store.listInvites(-999)).toEqual([]);
     } finally {
       cleanup();
     }

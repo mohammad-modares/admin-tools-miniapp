@@ -245,6 +245,14 @@ export interface Store {
     groupId: number,
     limit: number,
   ): Array<{ userId: number; firstName: string; count: number }>;
+  /**
+   * All recorded invites for a group (joinedAt ascending). Added for
+   * analytics' `membersJoined` (invites in the window) — the plan
+   * counts `invites` rows in the window but no store method exposed
+   * them; this is the smallest read-only addition that makes it
+   * possible (feature agent C, Dec 2026).
+   */
+  listInvites(groupId: number): InviteRow[];
 
   close(): void;
 }
@@ -1640,6 +1648,13 @@ class SqliteStore implements Store {
     });
   }
 
+  listInvites(groupId: number): InviteRow[] {
+    const rows = this.db
+      .prepare('SELECT * FROM invites WHERE group_id = ? ORDER BY joined_at ASC, id ASC')
+      .all(groupId) as SqlRow[];
+    return rows.map((r) => this.rowToInvite(r));
+  }
+
   close(): void {
     this.db.close();
   }
@@ -1878,6 +1893,16 @@ class SqliteStore implements Store {
       chargeId: row.charge_id as string,
       status: row.status as MembershipRow['status'],
       createdAt: row.created_at as string,
+    };
+  }
+
+  private rowToInvite(row: SqlRow): InviteRow {
+    return {
+      id: row.id as number,
+      groupId: row.group_id as number,
+      inviterUserId: row.inviter_user_id as number,
+      inviteeUserId: row.invitee_user_id as number,
+      joinedAt: row.joined_at as string,
     };
   }
 }
@@ -2648,6 +2673,13 @@ export class JsonStore implements Store {
       }))
       .sort((a, b) => b.count - a.count || a.userId - b.userId)
       .slice(0, limit);
+  }
+
+  listInvites(groupId: number): InviteRow[] {
+    return this.data.invites
+      .filter((i) => i.groupId === groupId)
+      .sort((a, b) => (a.joinedAt < b.joinedAt ? -1 : 1) || a.id - b.id)
+      .map((i) => ({ ...i }));
   }
 
   close(): void {
