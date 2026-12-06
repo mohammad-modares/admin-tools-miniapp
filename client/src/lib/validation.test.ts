@@ -8,7 +8,9 @@ import {
   parseChannels,
   validateEvent,
   validateGiveaway,
+  validateMembershipSettings,
   validatePoll,
+  validateScheduledPost,
 } from './validation';
 
 const future = (ms: number): string =>
@@ -178,5 +180,73 @@ describe('validateEvent', () => {
 
   it('rejects a negative capacity', () => {
     expect(validateEvent({ ...base, capacity: -1 })).toBe('invalid_input');
+  });
+});
+
+describe('validateScheduledPost', () => {
+  const base = { text: 'Hello group', sendAt: future(86_400_000) };
+
+  it('accepts a valid scheduled post', () => {
+    expect(validateScheduledPost(base)).toBeNull();
+    expect(
+      validateScheduledPost({ ...base, text: 'x'.repeat(4000) }),
+    ).toBeNull();
+  });
+
+  it('rejects empty or over-long text', () => {
+    expect(validateScheduledPost({ ...base, text: '' })).toBe('invalid_input');
+    expect(validateScheduledPost({ ...base, text: '   ' })).toBe(
+      'invalid_input',
+    );
+    expect(validateScheduledPost({ ...base, text: 'x'.repeat(4001) })).toBe(
+      'invalid_input',
+    );
+  });
+
+  it('rejects a past send time or one over 30 days ahead', () => {
+    expect(validateScheduledPost({ ...base, sendAt: past(1000) })).toBe(
+      'invalid_input',
+    );
+    expect(
+      validateScheduledPost({ ...base, sendAt: future(31 * 86_400_000) }),
+    ).toBe('invalid_input');
+    expect(
+      validateScheduledPost({ ...base, sendAt: future(30 * 86_400_000) }),
+    ).toBeNull();
+  });
+});
+
+describe('validateMembershipSettings', () => {
+  const base = { priceStars: 50, days: 30 };
+
+  it('accepts valid price and duration', () => {
+    expect(validateMembershipSettings(base)).toBeNull();
+    expect(
+      validateMembershipSettings({ priceStars: 1, days: 1 }),
+    ).toBeNull();
+    expect(
+      validateMembershipSettings({ priceStars: 10000, days: 365 }),
+    ).toBeNull();
+  });
+
+  it('rejects a price outside 1–10000 Stars', () => {
+    expect(validateMembershipSettings({ ...base, priceStars: 0 })).toBe(
+      'invalid_input',
+    );
+    expect(validateMembershipSettings({ ...base, priceStars: 10001 })).toBe(
+      'invalid_input',
+    );
+    expect(validateMembershipSettings({ ...base, priceStars: 12.5 })).toBe(
+      'invalid_input',
+    );
+  });
+
+  it('rejects a duration outside 1–365 days', () => {
+    expect(validateMembershipSettings({ ...base, days: 0 })).toBe(
+      'invalid_input',
+    );
+    expect(validateMembershipSettings({ ...base, days: 366 })).toBe(
+      'invalid_input',
+    );
   });
 });

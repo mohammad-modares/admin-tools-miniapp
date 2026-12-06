@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { api } from './api';
+import { Analytics } from './components/Analytics';
 import { Dashboard } from './components/Dashboard';
 import { EventDetail } from './components/EventDetail';
 import { EventForm } from './components/EventForm';
 import { GiveawayDetail } from './components/GiveawayDetail';
 import { GiveawayForm } from './components/GiveawayForm';
 import { GroupPicker } from './components/GroupPicker';
+import { Invites } from './components/Invites';
+import { Membership } from './components/Membership';
 import { PollDetail } from './components/PollDetail';
 import { PollForm } from './components/PollForm';
 import { PublicResult } from './components/PublicResult';
+import { ScheduledPosts } from './components/ScheduledPosts';
 import { Subscription } from './components/Subscription';
 import {
   hasStoredLanguage,
@@ -83,7 +87,10 @@ export default function App(): ReactElement {
 
   const navigate = useCallback((next: Route) => {
     setRoute(next);
-    if (next.view === 'dashboard') setLastGroupId(next.groupId);
+    // Any group-scoped view remembers its group so Back lands on that
+    // group's dashboard — including views opened from a deep link,
+    // where no dashboard has loaded yet.
+    if ('groupId' in next) setLastGroupId(next.groupId);
   }, []);
 
   const goBack = useCallback(() => {
@@ -231,6 +238,46 @@ export default function App(): ReactElement {
           lang={lang}
           timezone={groupTimezone}
           onBack={() => navigate(backRoute)}
+        />
+      )}
+
+      {route.view === 'analytics' && (
+        <Analytics
+          groupId={route.groupId}
+          lang={lang}
+          timezone={groupTimezone}
+          onBack={goBack}
+          onUpgrade={() => navigate({ view: 'subscription', groupId: route.groupId })}
+        />
+      )}
+
+      {route.view === 'scheduled' && (
+        <ScheduledPosts
+          groupId={route.groupId}
+          lang={lang}
+          timezone={groupTimezone}
+          onBack={goBack}
+          onUpgrade={() => navigate({ view: 'subscription', groupId: route.groupId })}
+        />
+      )}
+
+      {route.view === 'membership' && (
+        <Membership
+          groupId={route.groupId}
+          lang={lang}
+          timezone={groupTimezone}
+          onBack={goBack}
+          onUpgrade={() => navigate({ view: 'subscription', groupId: route.groupId })}
+        />
+      )}
+
+      {route.view === 'invites' && (
+        <Invites
+          groupId={route.groupId}
+          lang={lang}
+          timezone={groupTimezone}
+          onBack={goBack}
+          onUpgrade={() => navigate({ view: 'subscription', groupId: route.groupId })}
         />
       )}
 

@@ -15,6 +15,7 @@
  */
 import { telegramInitData } from './lib/telegram';
 import type {
+  AnalyticsResponse,
   CreateEventRequest,
   CreateGiveawayRequest,
   CreatePollRequest,
@@ -24,10 +25,14 @@ import type {
   GiveawayDetail,
   GiveawayRow,
   GroupRow,
+  InviteLeaderboardResponse,
+  MembershipStatus,
+  ModSettingsRow,
   MyGroupsResponse,
   PollDetail,
   PollRow,
   RsvpChoice,
+  ScheduledPostRow,
   SubscriptionResponse,
 } from '../../src/shared/types.js';
 import type { LanguageCode } from '../../src/shared/languages.js';
@@ -330,6 +335,103 @@ export const api = {
 
   eventCsv: (id: number): Promise<void> =>
     downloadCsv(`/api/events/${id}/csv`, `event-${id}.csv`),
+
+  // ---- Analytics (Pro) ----
+
+  getAnalytics: (groupId: number, days: 7 | 30): Promise<AnalyticsResponse> =>
+    request<AnalyticsResponse>(`/api/group/${groupId}/analytics?days=${days}`, {
+      timeoutMs: 30_000,
+    }),
+
+  // ---- Scheduled announcements (Pro) ----
+
+  createScheduledPost: (
+    groupId: number,
+    body: { text: string; sendAt: string; pin?: boolean },
+  ): Promise<ScheduledPostRow> =>
+    request<ScheduledPostRow>(`/api/group/${groupId}/scheduled-posts`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      timeoutMs: 30_000,
+    }),
+
+  listScheduledPosts: (groupId: number): Promise<{ posts: ScheduledPostRow[] }> =>
+    request<{ posts: ScheduledPostRow[] }>(`/api/group/${groupId}/scheduled-posts`, {
+      timeoutMs: 30_000,
+    }),
+
+  deleteScheduledPost: (groupId: number, postId: number): Promise<{ ok: boolean }> =>
+    request<{ ok: boolean }>(`/api/group/${groupId}/scheduled-posts/${postId}`, {
+      method: 'DELETE',
+      timeoutMs: 30_000,
+    }),
+
+  // ---- Paid membership & invites ----
+
+  /**
+   * The group's moderation/monetization settings (admin). The settings
+   * form for paid membership reads the current price/duration from here;
+   * the monetization PUT below writes them back. The route itself is
+   * owned by the mod-settings workstream (SEVEN_TOOLS_PLAN §5).
+   */
+  getModSettings: (groupId: number): Promise<ModSettingsRow> =>
+    request<ModSettingsRow>(`/api/group/${groupId}/mod-settings`, {
+      timeoutMs: 30_000,
+    }),
+
+  updateMonetizationSettings: (
+    groupId: number,
+    body: {
+      paidMembershipEnabled?: boolean;
+      membershipPriceStars?: number;
+      membershipDays?: number;
+      inviteContestEnabled?: boolean;
+      inviteContestEndsAt?: string | null;
+    },
+  ): Promise<ModSettingsRow> =>
+    request<ModSettingsRow>(`/api/group/${groupId}/monetization-settings`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+      timeoutMs: 30_000,
+    }),
+
+  /** The caller's own membership status in the group. */
+  getMembership: (groupId: number): Promise<MembershipStatus> =>
+    request<MembershipStatus>(`/api/group/${groupId}/membership`, {
+      timeoutMs: 30_000,
+    }),
+
+  /** Create a Stars invoice for a membership; returns its payment link. */
+  buyMembership: (groupId: number): Promise<{ invoiceLink: string }> =>
+    request<{ invoiceLink: string }>(`/api/group/${groupId}/membership/buy`, {
+      method: 'POST',
+      body: '{}',
+      timeoutMs: 30_000,
+    }),
+
+  revokeMembership: (groupId: number, userId: number): Promise<{ ok: boolean }> =>
+    request<{ ok: boolean }>(`/api/group/${groupId}/membership/revoke`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+      timeoutMs: 30_000,
+    }),
+
+  getInvites: (groupId: number): Promise<InviteLeaderboardResponse> =>
+    request<InviteLeaderboardResponse>(`/api/group/${groupId}/invites`, {
+      timeoutMs: 30_000,
+    }),
+
+  endInviteContest: (
+    groupId: number,
+  ): Promise<{ winners: Array<{ userId: number; firstName: string; count: number }> }> =>
+    request<{ winners: Array<{ userId: number; firstName: string; count: number }> }>(
+      `/api/group/${groupId}/invite-contest/end`,
+      {
+        method: 'POST',
+        body: '{}',
+        timeoutMs: 30_000,
+      },
+    ),
 
   // ---- Me ----
 

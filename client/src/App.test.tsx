@@ -35,6 +35,17 @@ const mockApi = vi.hoisted(() => ({
   rsvpEvent: vi.fn(),
   cancelEvent: vi.fn(),
   eventCsv: vi.fn(),
+  getAnalytics: vi.fn(),
+  createScheduledPost: vi.fn(),
+  listScheduledPosts: vi.fn(),
+  deleteScheduledPost: vi.fn(),
+  getModSettings: vi.fn(),
+  updateMonetizationSettings: vi.fn(),
+  getMembership: vi.fn(),
+  buyMembership: vi.fn(),
+  revokeMembership: vi.fn(),
+  getInvites: vi.fn(),
+  endInviteContest: vi.fn(),
   setMyLanguage: vi.fn(),
   myData: vi.fn(),
   myGroups: vi.fn(),
@@ -154,6 +165,14 @@ const PUBLIC_GIVEAWAY = {
   branding: true,
 };
 
+const ANALYTICS = {
+  messagesPerDay: [{ day: '2026-12-05', count: 12 }],
+  topMembers: [{ userId: 111, firstName: 'Alice', count: 15 }],
+  busyHours: [{ hour: 10, count: 9 }],
+  inactive: [],
+  membersJoined: 3,
+};
+
 function goTo(url: string): void {
   window.history.pushState({}, '', url);
 }
@@ -163,6 +182,10 @@ function setDefaultMocks(): void {
   mockApi.subscription.mockResolvedValue(SUBSCRIPTION);
   mockApi.giveaway.mockResolvedValue(GIVEAWAY_DETAIL);
   mockApi.publicResult.mockResolvedValue(PUBLIC_GIVEAWAY);
+  mockApi.getAnalytics.mockResolvedValue(ANALYTICS);
+  mockApi.getMembership.mockResolvedValue({ active: false, expiresAt: null });
+  mockApi.getInvites.mockResolvedValue({ leaders: [], contest: null });
+  mockApi.listScheduledPosts.mockResolvedValue({ posts: [] });
   mockApi.setMyLanguage.mockResolvedValue({ ok: true });
   mockApi.myGroups.mockResolvedValue({
     groups: [{ id: GROUP_ID, title: 'Test Group', plan: 'free', defaultLanguage: 'en' }],
@@ -333,6 +356,39 @@ describe('dashboard', () => {
       unmount();
     }
   });
+
+  it('shows the four growth tools with Pro badges in More tools', async () => {
+    const { unmount } = render(<App />);
+    try {
+      await screen.findByText('Test Group');
+      expect(screen.getByText('More tools')).toBeTruthy();
+      for (const title of [
+        'Analytics',
+        'Scheduled announcements',
+        'Paid membership',
+        'Invites & referrals',
+      ]) {
+        expect(screen.getByText(title)).toBeTruthy();
+      }
+      // One Pro badge per growth card (the group itself is on Free).
+      expect(screen.getAllByText('Pro')).toHaveLength(4);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('opens analytics from the More tools card', async () => {
+    const { unmount } = render(<App />);
+    try {
+      await screen.findByText('Test Group');
+      fireEvent.click(screen.getByText('Analytics'));
+      await screen.findByText('Most active members');
+      expect(mockApi.getAnalytics).toHaveBeenCalledWith(GROUP_ID, 7);
+      expect(screen.getByText('Alice')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
 });
 
 describe('public result page', () => {
@@ -377,6 +433,37 @@ describe('public result page', () => {
     const { unmount } = render(<App />);
     try {
       expect(await screen.findByText('Not found.')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+});
+
+describe('membership deep link', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    goTo(`/?tgWebAppStartParam=membership_${GROUP_ID}`);
+    vi.clearAllMocks();
+    setDefaultMocks();
+  });
+
+  afterEach(() => {
+    goTo('/');
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('opens the membership view for a member (not the dashboard)', async () => {
+    mockApi.dashboard.mockResolvedValue({
+      ...DASHBOARD,
+      group: { ...DASHBOARD.group, isAdmin: false },
+    });
+    const { unmount } = render(<App />);
+    try {
+      expect(await screen.findByText('Your membership')).toBeTruthy();
+      expect(screen.getByText('Buy membership')).toBeTruthy();
+      expect(mockApi.getMembership).toHaveBeenCalledWith(GROUP_ID);
+      expect(mockApi.dashboard).toHaveBeenCalledWith(GROUP_ID);
     } finally {
       unmount();
     }

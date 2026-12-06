@@ -207,6 +207,71 @@ export function Dashboard({
       </section>
 
       {isAdmin && (
+        <section aria-label={tr(lang, 'ui.dashboard.moreTools')}>
+          <h2>{tr(lang, 'ui.dashboard.moreTools')}</h2>
+          <ul className="tool-list">
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'analytics', groupId })}
+              >
+                <span className="tool-kind-row">
+                  <span className="tool-kind">{tr(lang, 'ui.analytics.title')}</span>
+                  <span className="pro-badge">{tr(lang, 'common.pro')}</span>
+                </span>
+                <span className="tool-status muted">{tr(lang, 'ui.analytics.description')}</span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'scheduled', groupId })}
+              >
+                <span className="tool-kind-row">
+                  <span className="tool-kind">{tr(lang, 'ui.scheduled.title')}</span>
+                  <span className="pro-badge">{tr(lang, 'common.pro')}</span>
+                </span>
+                <span className="tool-status muted">{tr(lang, 'ui.scheduled.description')}</span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'membership', groupId })}
+              >
+                <span className="tool-kind-row">
+                  <span className="tool-kind">{tr(lang, 'ui.membership.title')}</span>
+                  <span className="pro-badge">{tr(lang, 'common.pro')}</span>
+                </span>
+                <span className="tool-status muted">{tr(lang, 'ui.membership.description')}</span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'invites', groupId })}
+              >
+                <span className="tool-kind-row">
+                  <span className="tool-kind">{tr(lang, 'ui.invites.title')}</span>
+                  <span className="pro-badge">{tr(lang, 'common.pro')}</span>
+                </span>
+                <span className="tool-status muted">{tr(lang, 'ui.invites.description')}</span>
+              </button>
+            </li>
+            {/*
+              The mod / welcome / FAQ / moderation-log cards belong in this
+              same section — they land here from the parallel workstream
+              (SEVEN_TOOLS_PLAN workstream E).
+            */}
+          </ul>
+        </section>
+      )}
+
+      {isAdmin && (
         <section className="create-section">
           <h2>{tr(lang, 'dashboard.createFirst')}</h2>
           <div className="create-buttons">
