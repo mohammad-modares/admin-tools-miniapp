@@ -1,8 +1,8 @@
 # Admin Tools — Telegram Mini App
 
 A Telegram Mini App + bot for channel/group admins: **transparent
-giveaways**, **polls & quizzes**, and **event RSVPs** — in 5 languages
-(fa / en / ar / tr / es), monetized with Telegram Stars. One subscription
+giveaways**, **polls & quizzes**, and **event RSVPs** — in 8 languages
+(fa / en / ar / tr / es / ru / zh / hi), monetized with Telegram Stars. One subscription
 per group, 150 Stars/month, 7-day free trial.
 
 > **MVP status (5 Dec 2026):** built and verified locally. Server 83
@@ -41,11 +41,11 @@ texts need a native-speaker review before launch (spec §9).
 ```
 admin-tools-miniapp/
 ├── src/shared/            # Code shared by client and server (no Node/DOM deps)
-│   ├── languages.ts       # 5-language registry (fa/en/ar/tr/es)
+│   ├── languages.ts       # 8-language registry (fa/en/ar/tr/es/ru/zh/hi)
 │   ├── types.ts           # Domain + API DTOs
 │   ├── pricing.ts         # Stars pricing — single source of truth (Pro 150)
 │   ├── scoring.ts         # Quiz speed scoring
-│   └── i18n/              # fa/en/ar/tr/es + t() + key-completeness helpers
+│   └── i18n/              # fa/en/ar/tr/es/ru/zh/hi + t() + key-completeness helpers
 ├── client/                # React 19 + TypeScript + Vite Telegram Mini App
 │   └── src/               # App, dashboard, 3 tools, subscription, public results
 ├── server/                # Node + TypeScript + Express 5 + grammY
@@ -104,7 +104,7 @@ User-side steps, in order:
 4. **Wake-up cron** — cron-job.org POSTs `/api/cron/run` with
    `x-cron-secret` every 5 minutes.
 5. **Test with 10–20 real groups** (fa + en first), then native-speaker
-   review of the money/transparency strings in all 5 languages.
+   review of the money/transparency strings in all 8 languages.
 
 ## Notes and open questions
 

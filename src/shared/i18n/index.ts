@@ -3,7 +3,10 @@ import { ar } from './ar.js';
 import { en, type TranslationKey } from './en.js';
 import { es } from './es.js';
 import { fa } from './fa.js';
+import { hi } from './hi.js';
+import { ru } from './ru.js';
 import { tr } from './tr.js';
+import { zh } from './zh.js';
 
 /**
  * Translation registry — one file per language, same keys everywhere.
@@ -19,6 +22,9 @@ export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> 
   ar,
   tr,
   es,
+  ru,
+  zh,
+  hi,
 };
 
 /** All keys, from the English source of truth. */
