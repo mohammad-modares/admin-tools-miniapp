@@ -232,6 +232,17 @@ export const en = {
   'bot.noRules': 'No rules have been set for this group yet.',
   'bot.rulesPrivate': 'Rules are set per group — open a group and use /rules there.',
   'bot.moderationAction': 'Moderation action applied: {action}.',
+
+  // Paid membership + invite contests (tools 5, 6).
+  'errors.alreadyMember': 'You already have an active membership for this group.',
+  'membership.joinRequest': 'To join {group} you need an active membership. Get one here:',
+  'membership.joinRequestButton': 'Get membership',
+  'membership.receipt': 'Your membership for {group} is active until {date}.',
+  'membership.expired': 'Your membership for {group} has expired. Renew it from the group dashboard to keep your access.',
+  'membership.invoiceDescription': 'Admin Tools membership for {group} — {days} days.',
+  'invites.contestResultTitle': 'Invite contest results for {group}',
+  'invites.contestResultLine': '{rank}. {name} — {count} invites',
+  'invites.contestResultEmpty': 'No one invited new members during this contest.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

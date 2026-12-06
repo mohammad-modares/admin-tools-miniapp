@@ -231,4 +231,15 @@ export const fa: Record<TranslationKey, string> = {
   'bot.noRules': 'هنوز قانونی برای این گروه تعیین نشده است.',
   'bot.rulesPrivate': 'قوانین برای هر گروه جداگانه تعیین می‌شود — گروه را باز کنید و از /rules استفاده کنید.',
   'bot.moderationAction': 'اقدام مدیریتی اعمال شد: {action}.',
+
+  // Paid membership + invite contests (tools 5, 6).
+  'errors.alreadyMember': 'شما قبلاً عضویت فعال این گروه را دارید.',
+  'membership.joinRequest': 'برای پیوستن به {group} باید عضویت فعال داشته باشید. از اینجا عضویت بگیرید:',
+  'membership.joinRequestButton': 'دریافت عضویت',
+  'membership.receipt': 'عضویت شما در {group} تا {date} فعال است.',
+  'membership.expired': 'عضویت شما در {group} به پایان رسید. برای تمدید، از داشبورد گروه اقدام کنید.',
+  'membership.invoiceDescription': 'عضویت ابزار ادمین برای {group} — {days} روز.',
+  'invites.contestResultTitle': 'نتایج مسابقه دعوت در {group}',
+  'invites.contestResultLine': '{rank}. {name} — {count} دعوت',
+  'invites.contestResultEmpty': 'در این مسابقه کسی عضو جدیدی دعوت نکرد.',
 };

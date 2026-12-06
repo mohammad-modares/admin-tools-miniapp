@@ -231,4 +231,15 @@ export const tr: Record<TranslationKey, string> = {
   'bot.noRules': 'Bu grup için henüz kural belirlenmedi.',
   'bot.rulesPrivate': 'Kurallar grup başına belirlenir — bir grup açıp orada /rules kullan.',
   'bot.moderationAction': 'Moderasyon işlemi uygulandı: {action}.',
+
+  // Paid membership + invite contests (tools 5, 6).
+  'errors.alreadyMember': 'Bu grup için zaten aktif bir üyeliğiniz var.',
+  'membership.joinRequest': '{group} grubuna katılmak için aktif bir üyelik gerekir. Buradan alın:',
+  'membership.joinRequestButton': 'Üyelik al',
+  'membership.receipt': '{group} üyeliğiniz {date} tarihine kadar aktif.',
+  'membership.expired': '{group} üyeliğiniz sona erdi. Erişiminizi korumak için grup panosundan yenileyin.',
+  'membership.invoiceDescription': '{group} için Admin Araçları üyeliği — {days} gün.',
+  'invites.contestResultTitle': '{group} davet yarışması sonuçları',
+  'invites.contestResultLine': '{rank}. {name} — {count} davet',
+  'invites.contestResultEmpty': 'Bu yarışma sırasında kimse yeni üye davet etmedi.',
 };

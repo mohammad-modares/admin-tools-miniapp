@@ -231,4 +231,15 @@ export const es: Record<TranslationKey, string> = {
   'bot.noRules': 'Aún no se han fijado reglas para este grupo.',
   'bot.rulesPrivate': 'Las reglas se fijan por grupo: abre un grupo y usa /rules allí.',
   'bot.moderationAction': 'Acción de moderación aplicada: {action}.',
+
+  // Paid membership + invite contests (tools 5, 6).
+  'errors.alreadyMember': 'Ya tienes una membresía activa en este grupo.',
+  'membership.joinRequest': 'Para unirte a {group} necesitas una membresía activa. Consigue una aquí:',
+  'membership.joinRequestButton': 'Obtener membresía',
+  'membership.receipt': 'Tu membresía en {group} está activa hasta el {date}.',
+  'membership.expired': 'Tu membresía en {group} ha caducado. Renuévala desde el panel del grupo para mantener tu acceso.',
+  'membership.invoiceDescription': 'Membresía de Admin Tools para {group} — {days} días.',
+  'invites.contestResultTitle': 'Resultados del concurso de invitaciones en {group}',
+  'invites.contestResultLine': '{rank}. {name} — {count} invitaciones',
+  'invites.contestResultEmpty': 'Nadie invitó a nuevos miembros durante este concurso.',
 };
