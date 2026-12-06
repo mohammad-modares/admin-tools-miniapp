@@ -68,6 +68,20 @@ export const FAQ_LIMITS = {
   replyMax: 1000,
 } as const;
 
+export const SCHEDULED_LIMITS = {
+  textMin: 1,
+  textMax: 4000,
+  /** Send time must be in the future and at most 30 days ahead. */
+  sendAtMaxDays: 30,
+} as const;
+
+export const MEMBERSHIP_LIMITS = {
+  priceMin: 1,
+  priceMax: 10000,
+  daysMin: 1,
+  daysMax: 365,
+} as const;
+
 const CHANNEL_RE = /^[A-Za-z0-9_]+$/;
 
 /** Parse a comma-separated channel list; null when any name is invalid. */
@@ -290,6 +304,55 @@ export function validateFaq(v: FaqFormValues): string | null {
   if (
     v.reply.trim().length < FAQ_LIMITS.replyMin ||
     v.reply.trim().length > FAQ_LIMITS.replyMax
+  ) {
+    return 'invalid_input';
+  }
+  return null;
+}
+
+export interface ScheduledPostFormValues {
+  text: string;
+  sendAt: string;
+}
+
+export function validateScheduledPost(v: ScheduledPostFormValues): string | null {
+  if (
+    v.text.trim().length < SCHEDULED_LIMITS.textMin ||
+    v.text.trim().length > SCHEDULED_LIMITS.textMax
+  ) {
+    return 'invalid_input';
+  }
+  const sendAt = new Date(v.sendAt).getTime();
+  const now = Date.now();
+  if (
+    Number.isNaN(sendAt) ||
+    sendAt <= now ||
+    sendAt > now + SCHEDULED_LIMITS.sendAtMaxDays * 86_400_000
+  ) {
+    return 'invalid_input';
+  }
+  return null;
+}
+
+export interface MembershipSettingsFormValues {
+  priceStars: number;
+  days: number;
+}
+
+export function validateMembershipSettings(
+  v: MembershipSettingsFormValues,
+): string | null {
+  if (
+    !Number.isInteger(v.priceStars) ||
+    v.priceStars < MEMBERSHIP_LIMITS.priceMin ||
+    v.priceStars > MEMBERSHIP_LIMITS.priceMax
+  ) {
+    return 'invalid_input';
+  }
+  if (
+    !Number.isInteger(v.days) ||
+    v.days < MEMBERSHIP_LIMITS.daysMin ||
+    v.days > MEMBERSHIP_LIMITS.daysMax
   ) {
     return 'invalid_input';
   }

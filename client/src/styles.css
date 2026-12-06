@@ -789,3 +789,79 @@ a {
     flex-direction: column;
   }
 }
+
+/* ---- Growth tools (analytics, scheduled, membership, invites) ---- */
+
+.days-toggle {
+  display: flex;
+  gap: 8px;
+}
+
+.days-toggle button {
+  flex: 1;
+}
+
+.leader-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.leader-row > strong {
+  white-space: nowrap;
+}
+
+.leader-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.leader-table th,
+.leader-table td {
+  text-align: start;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--tg-hint);
+  overflow-wrap: anywhere;
+}
+
+.leader-table th {
+  color: var(--tg-hint);
+  font-weight: 700;
+}
+
+.leader-table td:last-child,
+.leader-table th:last-child {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.scheduled-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.tool-kind-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pro-badge {
+  background: var(--tg-button);
+  color: var(--tg-button-text);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* A link styled as a primary button (invoice link outside Telegram). */
+a.btn-primary {
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+}

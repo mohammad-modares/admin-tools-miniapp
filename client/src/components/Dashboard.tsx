@@ -254,6 +254,58 @@ export function Dashboard({
                 </span>
               </button>
             </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'analytics', groupId })}
+              >
+                <span className="tool-kind-row">
+                  <span className="tool-kind">{tr(lang, 'ui.analytics.title')}</span>
+                  <span className="pro-badge">{tr(lang, 'common.pro')}</span>
+                </span>
+                <span className="tool-status muted">{tr(lang, 'ui.analytics.description')}</span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'scheduled', groupId })}
+              >
+                <span className="tool-kind-row">
+                  <span className="tool-kind">{tr(lang, 'ui.scheduled.title')}</span>
+                  <span className="pro-badge">{tr(lang, 'common.pro')}</span>
+                </span>
+                <span className="tool-status muted">{tr(lang, 'ui.scheduled.description')}</span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'membership', groupId })}
+              >
+                <span className="tool-kind-row">
+                  <span className="tool-kind">{tr(lang, 'ui.membership.title')}</span>
+                  <span className="pro-badge">{tr(lang, 'common.pro')}</span>
+                </span>
+                <span className="tool-status muted">{tr(lang, 'ui.membership.description')}</span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'invites', groupId })}
+              >
+                <span className="tool-kind-row">
+                  <span className="tool-kind">{tr(lang, 'ui.invites.title')}</span>
+                  <span className="pro-badge">{tr(lang, 'common.pro')}</span>
+                </span>
+                <span className="tool-status muted">{tr(lang, 'ui.invites.description')}</span>
+              </button>
+            </li>
           </ul>
         </section>
       )}
