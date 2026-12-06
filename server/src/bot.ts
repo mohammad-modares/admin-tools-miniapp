@@ -16,11 +16,13 @@ import { Bot, GrammyError, InlineKeyboard } from 'grammy';
 import { matchLanguageCode, type LanguageCode } from '../../src/shared/languages.js';
 import { t } from '../../src/shared/i18n/index.js';
 import { REMOVED_GROUP_RETENTION_DAYS } from '../../src/shared/pricing.js';
-import type { EventRow, GiveawayRow, GroupRow, PollRow } from '../../src/shared/types.js';
+import type { EventRow, GiveawayRow, GroupRow, ModSettingsRow, PollRow } from '../../src/shared/types.js';
 import {
   activateSubscription,
   enterGiveaway,
   eventCounts,
+  isGroupAdmin,
+  planCaps,
   pollCounts,
   quizLeaderboard,
   setRsvp,
@@ -33,6 +35,24 @@ import {
   type TelegramApi,
 } from './services.js';
 import type { Store } from './store.js';
+import {
+  MUTED_PERMISSIONS,
+  canSendFaqReply,
+  clearFaqRateLimits,
+  clearFloodWindows,
+  clearMemberJoins,
+  findBannedWord,
+  hasLinkOrForward,
+  isFlood,
+  isWithinGracePeriod,
+  matchFaq,
+  recordMemberJoin,
+  recordWarningAndEscalate,
+} from './mod.js';
+import {
+  addPendingVerification,
+  clearPendingVerifications,
+} from './pendingVerifications.js';
 
 // ---------------------------------------------------------------------------
 // Central send queue (Bot API rate limits)
@@ -237,6 +257,50 @@ export function scheduleToolMessageEdit(
       .catch(() => undefined);
   }, 30_000 - elapsed);
   pendingEdits.set(key, { timer, text, replyMarkup });
+}
+
+// ---------------------------------------------------------------------------
+// Moderation (tools 1, 2, 7): mod-settings cache + in-memory state resets
+// ---------------------------------------------------------------------------
+
+/**
+ * Per-group mod_settings cache (60 s TTL): the message handler runs on
+ * every group message, so it must not hit SQLite each time. Stale for
+ * at most a minute after an admin changes a setting — the plan's §6
+ * explicitly allows this.
+ */
+const modSettingsCache = new Map<number, { settings: ModSettingsRow; fetchedAt: number }>();
+const MOD_SETTINGS_CACHE_TTL_MS = 60_000;
+
+function cachedModSettings(store: Store, groupId: number): ModSettingsRow {
+  const cached = modSettingsCache.get(groupId);
+  if (cached && Date.now() - cached.fetchedAt < MOD_SETTINGS_CACHE_TTL_MS) {
+    return cached.settings;
+  }
+  const settings = store.getModSettings(groupId);
+  modSettingsCache.set(groupId, { settings, fetchedAt: Date.now() });
+  return settings;
+}
+
+/**
+ * Test helper — clears the settings cache and all in-memory moderation
+ * state (flood windows, join times, FAQ rate limits, pending
+ * verifications) so bot tests start clean.
+ */
+export function clearModBotState(): void {
+  modSettingsCache.clear();
+  clearFloodWindows();
+  clearMemberJoins();
+  clearFaqRateLimits();
+  clearPendingVerifications();
+}
+
+async function deleteMessageBestEffort(api: TelegramApi, chatId: number, messageId: number): Promise<void> {
+  try {
+    await api.deleteMessage(chatId, messageId);
+  } catch {
+    // The bot may lack delete rights; the warning/log still apply.
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -578,6 +642,20 @@ export function createBot(token: string, store: Store): Bot {
     await ctx.reply(t(lang, 'bot.myData', { summary: text }));
   });
 
+  bot.command('rules', async (ctx) => {
+    const chat = ctx.chat;
+    if (!chat) return;
+    if (chat.type === 'group' || chat.type === 'supergroup') {
+      const group = store.getGroup(chat.id);
+      const lang = group?.defaultLanguage ?? matchLanguageCode(ctx.from?.language_code) ?? 'en';
+      const rulesText = store.getModSettings(chat.id).rulesText;
+      await ctx.reply(rulesText ? rulesText : t(lang, 'bot.noRules'));
+      return;
+    }
+    const lang = matchLanguageCode(ctx.from?.language_code) ?? 'en';
+    await ctx.reply(t(lang, 'bot.rulesPrivate'));
+  });
+
   // Group membership events — the only group events the bot watches.
   bot.on('my_chat_member', async (ctx) => {
     const chat = ctx.myChatMember.chat;
@@ -625,6 +703,84 @@ export function createBot(token: string, store: Store): Bot {
         runAt,
         meta: JSON.stringify({ cleanup: true }),
       });
+    }
+  });
+
+  // New-member join (tools 1 + 2): verify + welcome.
+  //
+  // A fresh join is new status `member` from `left`/`kicked`. Admins
+  // join as `administrator`, so the status check is also the "not an
+  // admin" check the plan requires. Invite recording is NOT done here
+  // (another agent owns invites — `from` is the status changer, not
+  // the inviter, and only `invite_link.creator` counts).
+  bot.on('chat_member', async (ctx) => {
+    const update = ctx.chatMember;
+    const chat = update.chat;
+    if (chat.type !== 'group' && chat.type !== 'supergroup') return;
+    const joined = update.new_chat_member;
+    if (joined.status !== 'member') return;
+    const oldStatus = update.old_chat_member.status;
+    if (oldStatus !== 'left' && oldStatus !== 'kicked') return;
+    const user = joined.user;
+    if (user.is_bot) return;
+
+    const groupId = chat.id;
+    const settings = store.getModSettings(groupId);
+    // Grace-period tracking for the new-member link restriction.
+    recordMemberJoin(groupId, user.id);
+    if (!settings.verifyNewMembers && !settings.welcomeEnabled) return;
+
+    const group = store.getGroup(groupId);
+    const lang = group?.defaultLanguage ?? matchLanguageCode(ctx.from?.language_code) ?? 'en';
+    const username = await resolveBotUsername(api);
+    // `url` button to the verify view — NEVER a `web_app` button in a
+    // group message. Omitted entirely when the username is unknown.
+    const verifyButton =
+      username !== null
+        ? {
+            inline_keyboard: [
+              [{ text: '✅', url: miniAppDeepLink(username, `verify_${groupId}`) }],
+            ],
+          }
+        : undefined;
+
+    if (settings.verifyNewMembers) {
+      try {
+        await api.restrictChatMember(groupId, user.id, MUTED_PERMISSIONS);
+      } catch {
+        // Restriction failed (e.g. the bot is not an admin yet) — the
+        // member is still recorded as pending so verify can lift it
+        // if the restriction lands later; the message still goes out.
+      }
+      addPendingVerification(groupId, user.id);
+      store.addModLog({
+        groupId,
+        actorUserId: 0,
+        action: 'member_restricted_verify',
+        targetUserId: user.id,
+        detail: '',
+      });
+      try {
+        await api.sendMessage(groupId, t(lang, 'bot.verifyNewMember'), {
+          replyMarkup: verifyButton,
+        });
+      } catch {
+        // Best effort — a failed send must not break the join flow.
+      }
+    }
+
+    if (settings.welcomeEnabled) {
+      const parts = [settings.welcomeText, settings.rulesText].filter((p) => p !== '');
+      if (parts.length === 0) return;
+      try {
+        await api.sendMessage(groupId, parts.join('\n\n'), {
+          // The verify deep link rides along only when verification
+          // is actually on; otherwise the welcome is plain text.
+          replyMarkup: settings.verifyNewMembers ? verifyButton : undefined,
+        });
+      } catch {
+        // Best effort.
+      }
     }
   });
 
@@ -743,6 +899,122 @@ export function createBot(token: string, store: Store): Bot {
         )
         .catch(() => undefined);
     }
+  });
+
+  // Group text moderation + FAQ + counting (tools 1, 3, 7).
+  //
+  // Privacy exception (CONTRACT.md): ONE `bot.on('message')` handler,
+  // scoped to groups where anti-spam or analytics is enabled. Text is
+  // processed IN MEMORY ONLY for moderation/FAQ matching and NEVER
+  // stored; only aggregate per-user per-day counts are persisted.
+  // Order: (1) lockdown → (2) flood → (3) new-member link →
+  // (4) banned word → (5) FAQ reply → (6) count the message.
+  bot.on('message', async (ctx) => {
+    const msg = ctx.message;
+    if (!msg || typeof msg.text !== 'string') return; // service messages, media, payments
+    const chat = msg.chat;
+    if (chat.type !== 'group' && chat.type !== 'supergroup') return;
+    const user = msg.from;
+    if (!user || user.is_bot) return;
+    // Commands are handled by bot.command above; never moderate them.
+    if (msg.entities?.some((e) => e.type === 'bot_command' && e.offset === 0)) return;
+
+    const groupId = chat.id;
+    const group = store.getGroup(groupId);
+    if (!group) return;
+    const settings = cachedModSettings(store, groupId);
+    // Analytics counts as "enabled" when the group's plan unlocks it
+    // (there is no separate analytics toggle in mod_settings).
+    if (!settings.antiSpamEnabled && !planCaps(group).analytics) return;
+    // Admins are never moderated.
+    if (await isGroupAdmin(api, groupId, user.id)) return;
+
+    const text = msg.text;
+    const messageId = msg.message_id;
+    const now = new Date();
+
+    const warn = async (reason: string): Promise<void> => {
+      const outcome = await recordWarningAndEscalate(
+        store,
+        api,
+        settings,
+        groupId,
+        user.id,
+        reason,
+      );
+      if (outcome.actionApplied !== null) {
+        const lang = group.defaultLanguage;
+        try {
+          await api.sendMessage(
+            groupId,
+            t(lang, 'bot.moderationAction', { action: outcome.actionApplied }),
+          );
+        } catch {
+          // Best effort — the action itself already applied.
+        }
+      }
+    };
+
+    // (1) Lockdown: delete non-admin messages, log, no warning.
+    if (settings.lockdown) {
+      await deleteMessageBestEffort(api, groupId, messageId);
+      store.addModLog({
+        groupId,
+        actorUserId: 0,
+        action: 'message_deleted_lockdown',
+        targetUserId: user.id,
+        detail: '',
+      });
+      return;
+    }
+
+    if (settings.antiSpamEnabled) {
+      // (2) Flood: in-memory sliding window per (group, user).
+      if (isFlood(settings, groupId, user.id)) {
+        await deleteMessageBestEffort(api, groupId, messageId);
+        await warn('flood');
+        return;
+      }
+      // (3) New member inside the grace period posting a link/forward.
+      if (
+        settings.restrictLinksNewMembers &&
+        isWithinGracePeriod(settings, groupId, user.id) &&
+        hasLinkOrForward(msg)
+      ) {
+        await deleteMessageBestEffort(api, groupId, messageId);
+        await warn('new_member_link');
+        return;
+      }
+      // (4) Banned word (case-insensitive substring).
+      if (settings.bannedWords.length > 0) {
+        const banned = findBannedWord(text, settings.bannedWords);
+        if (banned !== null) {
+          await deleteMessageBestEffort(api, groupId, messageId);
+          await warn('banned_word');
+          return;
+        }
+      }
+    }
+
+    // (5) FAQ: at most one auto-reply per group per 30 s (in memory).
+    if (settings.faqEnabled) {
+      const rule = matchFaq(text, store.listFaqRules(groupId));
+      if (rule !== null && canSendFaqReply(groupId)) {
+        try {
+          await api.sendMessage(groupId, rule.reply);
+        } catch {
+          // Best effort.
+        }
+      }
+    }
+
+    // (6) Count the message for analytics (aggregate only).
+    store.incrementMessageCount(
+      groupId,
+      user.id,
+      now.toISOString().slice(0, 10),
+      now.getUTCHours(),
+    );
   });
 
   return bot;
