@@ -33,6 +33,14 @@ describe('parseStartParam', () => {
     expect(parseStartParam('group_123')).toEqual({ view: 'dashboard', groupId: 123 });
   });
 
+  it('parses member-verification deep links', () => {
+    expect(parseStartParam('verify_-100123')).toEqual({
+      view: 'verify',
+      groupId: -100123,
+    });
+    expect(parseStartParam('verify_123')).toEqual({ view: 'verify', groupId: 123 });
+  });
+
   it('rejects anything unrecognized', () => {
     expect(parseStartParam(null)).toBeNull();
     expect(parseStartParam(undefined)).toBeNull();
@@ -42,6 +50,9 @@ describe('parseStartParam', () => {
     expect(parseStartParam('poll:12')).toBeNull();
     expect(parseStartParam('group_0')).toBeNull();
     expect(parseStartParam('group_')).toBeNull();
+    expect(parseStartParam('verify_0')).toBeNull();
+    expect(parseStartParam('verify_')).toBeNull();
+    expect(parseStartParam('verify_abc')).toBeNull();
   });
 });
 
@@ -51,6 +62,8 @@ describe('parseInitialRoute', () => {
     expect(parseInitialRoute()).toEqual({ view: 'tool', kind: 'poll', id: 7 });
     setUrl('/?tgWebAppStartParam=group_-100123');
     expect(parseInitialRoute()).toEqual({ view: 'dashboard', groupId: -100123 });
+    setUrl('/?tgWebAppStartParam=verify_-100123');
+    expect(parseInitialRoute()).toEqual({ view: 'verify', groupId: -100123 });
   });
 
   it('keeps the legacy ?tool= param working', () => {
