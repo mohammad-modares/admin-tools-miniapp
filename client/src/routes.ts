@@ -8,7 +8,8 @@
  * (a `web_app` button is illegal in group messages), so the router also
  * reads the `start_param` Telegram passes for those links:
  * `poll_12` / `giveaway_3` / `event_5` open the tool view,
- * `group_-100...` opens that group's dashboard.
+ * `group_-100...` opens that group's dashboard,
+ * `verify_-100...` opens the member-verification view for that group.
  */
 
 import { telegramStartParam } from './lib/telegram';
@@ -23,6 +24,10 @@ export type Route =
   | { view: 'create-poll'; groupId: number }
   | { view: 'create-event'; groupId: number }
   | { view: 'subscription'; groupId: number }
+  | { view: 'mod-settings'; groupId: number }
+  | { view: 'faq'; groupId: number }
+  | { view: 'mod-log'; groupId: number }
+  | { view: 'verify'; groupId: number }
   | { view: 'public'; token: string };
 
 function parseGroupId(raw: string | null): number | null {
@@ -33,8 +38,9 @@ function parseGroupId(raw: string | null): number | null {
 
 /**
  * Parse a `start_param` value (`poll_12`, `giveaway_3`, `event_5`,
- * `group_-100...`). Returns null for anything unrecognized — the caller
- * then falls back to the legacy `?tool=` / `?groupId=` params.
+ * `group_-100...`, `verify_-100...`). Returns null for anything
+ * unrecognized — the caller then falls back to the legacy `?tool=` /
+ * `?groupId=` params.
  */
 export function parseStartParam(raw: string | null | undefined): Route | null {
   if (!raw) return null;
@@ -46,6 +52,11 @@ export function parseStartParam(raw: string | null | undefined): Route | null {
   if (group) {
     const groupId = Number(group[1]);
     if (groupId !== 0) return { view: 'dashboard', groupId };
+  }
+  const verify = raw.match(/^verify_(-?\d+)$/);
+  if (verify) {
+    const groupId = Number(verify[1]);
+    if (groupId !== 0) return { view: 'verify', groupId };
   }
   return null;
 }

@@ -21,9 +21,13 @@ import type {
   DashboardResponse,
   EventDetail,
   EventRow,
+  FaqListResponse,
+  FaqRuleRow,
   GiveawayDetail,
   GiveawayRow,
   GroupRow,
+  ModLogResponse,
+  ModSettingsRow,
   MyGroupsResponse,
   PollDetail,
   PollRow,
@@ -330,6 +334,68 @@ export const api = {
 
   eventCsv: (id: number): Promise<void> =>
     downloadCsv(`/api/events/${id}/csv`, `event-${id}.csv`),
+
+  // ---- Moderation, welcome & rules, FAQ (tools 1, 2, 7) ----
+
+  getModSettings: (groupId: number): Promise<ModSettingsRow> =>
+    request<ModSettingsRow>(`/api/group/${groupId}/mod-settings`, {
+      timeoutMs: 30_000,
+    }),
+
+  updateModSettings: (
+    groupId: number,
+    body: Partial<Omit<ModSettingsRow, 'groupId'>>,
+  ): Promise<ModSettingsRow> =>
+    request<ModSettingsRow>(`/api/group/${groupId}/mod-settings`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+      timeoutMs: 30_000,
+    }),
+
+  setLockdown: (groupId: number, enabled: boolean): Promise<ModSettingsRow> =>
+    request<ModSettingsRow>(`/api/group/${groupId}/lockdown`, {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+      timeoutMs: 30_000,
+    }),
+
+  verifyMember: (groupId: number): Promise<{ verified: boolean }> =>
+    request<{ verified: boolean }>(`/api/group/${groupId}/verify`, {
+      method: 'POST',
+      body: '{}',
+      timeoutMs: 30_000,
+    }),
+
+  getGroupRules: (groupId: number): Promise<{ rulesText: string }> =>
+    request<{ rulesText: string }>(`/api/group/${groupId}/rules`, {
+      timeoutMs: 30_000,
+    }),
+
+  getModLog: (groupId: number): Promise<ModLogResponse> =>
+    request<ModLogResponse>(`/api/group/${groupId}/mod-log`, {
+      timeoutMs: 30_000,
+    }),
+
+  listFaq: (groupId: number): Promise<FaqListResponse> =>
+    request<FaqListResponse>(`/api/group/${groupId}/faq`, {
+      timeoutMs: 30_000,
+    }),
+
+  createFaq: (
+    groupId: number,
+    body: { keywords: string[]; reply: string },
+  ): Promise<FaqRuleRow> =>
+    request<FaqRuleRow>(`/api/group/${groupId}/faq`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      timeoutMs: 30_000,
+    }),
+
+  deleteFaq: (groupId: number, ruleId: number): Promise<{ ok: boolean }> =>
+    request<{ ok: boolean }>(`/api/group/${groupId}/faq/${ruleId}`, {
+      method: 'DELETE',
+      timeoutMs: 30_000,
+    }),
 
   // ---- Me ----
 

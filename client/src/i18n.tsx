@@ -94,6 +94,7 @@ const ERROR_KEY_MAP: Record<string, TranslationKey> = {
   not_found: 'errors.notFound',
   invalid_input: 'errors.invalidInput',
   rate_limited: 'errors.rateLimited',
+  pro_required: 'errors.proRequired',
   generic: 'errors.generic',
   network: 'errors.generic',
 };
