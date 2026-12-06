@@ -231,4 +231,15 @@ export const ar: Record<TranslationKey, string> = {
   'bot.noRules': 'لم يتم تعيين قواعد لهذه المجموعة بعد.',
   'bot.rulesPrivate': 'القواعد تُعيَّن لكل مجموعة — افتح مجموعة واستخدم /rules هناك.',
   'bot.moderationAction': 'تم تطبيق إجراء إشرافي: {action}.',
+
+  // Paid membership + invite contests (tools 5, 6).
+  'errors.alreadyMember': 'لديك عضوية نشطة في هذه المجموعة بالفعل.',
+  'membership.joinRequest': 'للانضمام إلى {group} تحتاج إلى عضوية نشطة. احصل على واحدة هنا:',
+  'membership.joinRequestButton': 'الحصول على عضوية',
+  'membership.receipt': 'عضويتك في {group} نشطة حتى {date}.',
+  'membership.expired': 'انتهت عضويتك في {group}. جدّدها من لوحة تحكم المجموعة للحفاظ على وصولك.',
+  'membership.invoiceDescription': 'عضوية أدوات المشرف لـ {group} — {days} يوماً.',
+  'invites.contestResultTitle': 'نتائج مسابقة الدعوات في {group}',
+  'invites.contestResultLine': '{rank}. {name} — {count} دعوات',
+  'invites.contestResultEmpty': 'لم يدعُ أحد أعضاء جدداً خلال هذه المسابقة.',
 };

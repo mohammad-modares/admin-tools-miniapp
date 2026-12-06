@@ -12,6 +12,8 @@ import { t } from '../../src/shared/i18n/index.js';
 import { WINNER_CLAIM_HOURS } from '../../src/shared/pricing.js';
 import type { GiveawayRow } from '../../src/shared/types.js';
 import { refreshToolMessage } from './bot.js';
+import { endInviteContest } from './invites.js';
+import { expireMembership } from './membership.js';
 import { sendScheduledPost } from './scheduled.js';
 import {
   closePoll,
@@ -259,6 +261,18 @@ export async function runDueJobs(
         await handleEventReminder(store, api, job, meta, opts, stats);
       } else if (job.kind === 'subscription_expiry') {
         await handleSubscriptionExpiry(store, api, job, meta);
+      } else if (job.kind === 'membership_expiry') {
+        // job.targetId is the member's user id; the procedure marks the
+        // membership expired and notifies the user (never removes them).
+        await expireMembership(store, api, job, now);
+      } else if (job.kind === 'invite_contest_end') {
+        // Re-checks the settings first: if the contest was disabled or
+        // its end date moved after this job was scheduled, it no-ops.
+        await endInviteContest(store, api, job.groupId, {
+          now,
+          actorUserId: 0, // system / scheduled job
+          expectedEndsAt: job.runAt,
+        });
       } else if (job.kind === 'scheduled_post') {
         await sendScheduledPost(store, api, job);
       }

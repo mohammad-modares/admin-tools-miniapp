@@ -25,6 +25,7 @@ import {
   planCaps,
   pollCounts,
   quizLeaderboard,
+  resolveUserLanguage,
   setRsvp,
   votePoll,
   withdrawGiveaway,
@@ -34,6 +35,7 @@ import {
   type SendMessageOptions,
   type TelegramApi,
 } from './services.js';
+import { activateMembership } from './membership.js';
 import type { Store } from './store.js';
 import {
   MUTED_PERMISSIONS,
@@ -711,6 +713,60 @@ export function createBot(token: string, store: Store): Bot {
     }
   });
 
+  // Join requests (paid membership gate).
+  //
+  // Join requests only exist when the group admin enabled "Approve new
+  // members" in the group's Telegram settings — without that, users join
+  // directly and this handler never fires, so the membership gate cannot
+  // be enforced for them. That is a Telegram limitation, not something
+  // the bot can work around.
+  //
+  // The gate only applies while paid membership is enabled for the
+  // group: with the feature off, join requests stay fully manual (the
+  // admin reviews them in Telegram) and the bot auto-approves nobody.
+  // A requester without an active membership gets a private DM with a
+  // deep link to buy one — best effort, skipped silently when the user
+  // never started the bot (Telegram 403).
+  bot.on('chat_join_request', async (ctx) => {
+    const request = ctx.chatJoinRequest;
+    const groupId = request.chat.id;
+    const userId = request.from.id;
+    const settings = store.getModSettings(groupId);
+    if (!settings.paidMembershipEnabled) return;
+    const membership = store.getMembership(groupId, userId);
+    const now = new Date();
+    if (
+      membership !== null &&
+      membership.status === 'active' &&
+      new Date(membership.expiresAt).getTime() > now.getTime()
+    ) {
+      await api.approveChatJoinRequest(groupId, userId).catch(() => undefined);
+      return;
+    }
+    const lang = resolveUserLanguage(store, userId, request.from.language_code);
+    const username = await resolveBotUsername(api);
+    if (!username) return;
+    const group = store.getGroup(groupId);
+    const link = miniAppDeepLink(username, `membership_${groupId}`);
+    try {
+      await api.sendMessage(
+        userId,
+        t(lang, 'membership.joinRequest', {
+          group: group?.title ?? String(groupId),
+        }),
+        {
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: t(lang, 'membership.joinRequestButton'), url: link }],
+            ],
+          },
+        },
+      );
+    } catch {
+      // Best effort — the user never started the bot.
+    }
+  });
+
   // New-member join (tools 1 + 2): verify + welcome.
   //
   // A fresh join is new status `member` from `left`/`kicked`. Admins
@@ -868,10 +924,13 @@ export function createBot(token: string, store: Store): Bot {
   });
 
   // Stars: answer the pre-checkout query within 10 s. Only approve
-  // invoices we created and that are still issued.
+  // invoices we created and that are still issued. Both payload shapes
+  // are accepted — `sub:` (Pro subscription) and `memb:` (paid
+  // membership); without the `memb:` branch here, a membership invoice
+  // would be rejected at checkout before successful_payment ever fires.
   bot.on('pre_checkout_query', async (ctx) => {
     const payload = ctx.preCheckoutQuery.invoice_payload;
-    const match = /^sub:(-?\d+):[0-9a-f-]{36}$/.exec(payload);
+    const match = /^(?:sub|memb):(-?\d+):(?:\d+:)?[0-9a-f-]{36}$/.exec(payload);
     const payment = match ? store.getPaymentByPayload(payload) : null;
     const ok = payment !== null && payment.status === 'issued';
     await ctx.answerPreCheckoutQuery(ok, {
@@ -879,11 +938,23 @@ export function createBot(token: string, store: Store): Bot {
     });
   });
 
-  // Stars: payment succeeded — activate Pro idempotently by charge id.
+  // Stars: payment succeeded — activate Pro idempotently by charge id,
+  // or activate a paid membership when the payload starts with `memb:`.
   bot.on('message:successful_payment', async (ctx) => {
     const payment = ctx.message.successful_payment;
     const payerId = ctx.from?.id;
     if (!payerId) return;
+    if (payment.invoice_payload.startsWith('memb:')) {
+      // activateMembership is idempotent on the charge id and sends the
+      // receipt itself; a failure here has nothing to retry from.
+      await activateMembership(
+        store,
+        api,
+        payment.telegram_payment_charge_id,
+        payment.invoice_payload,
+      ).catch(() => undefined);
+      return;
+    }
     const match = /^sub:(-?\d+):[0-9a-f-]{36}$/.exec(payment.invoice_payload);
     if (!match) return;
     const groupId = Number(match[1]);
