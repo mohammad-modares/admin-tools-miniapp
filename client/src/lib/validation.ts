@@ -40,6 +40,34 @@ export const EVENT_LIMITS = {
   descriptionMax: 512,
 } as const;
 
+/** Server limits for mod settings + FAQ (SEVEN_TOOLS_PLAN.md §5). */
+export const MOD_LIMITS = {
+  graceHoursMin: 0,
+  graceHoursMax: 168,
+  floodMaxMin: 1,
+  floodMaxMax: 50,
+  floodWindowMin: 5,
+  floodWindowMax: 300,
+  warnThresholdMin: 1,
+  warnThresholdMax: 10,
+  muteMinutesMin: 1,
+  muteMinutesMax: 10080,
+  bannedWordsMax: 100,
+  bannedWordMin: 1,
+  bannedWordMax: 64,
+  welcomeTextMax: 1000,
+  rulesTextMax: 2000,
+} as const;
+
+export const FAQ_LIMITS = {
+  keywordsMin: 1,
+  keywordsMax: 5,
+  keywordMin: 1,
+  keywordMax: 64,
+  replyMin: 1,
+  replyMax: 1000,
+} as const;
+
 const CHANNEL_RE = /^[A-Za-z0-9_]+$/;
 
 /** Parse a comma-separated channel list; null when any name is invalid. */
@@ -189,6 +217,80 @@ export function validateEvent(v: EventFormValues): string | null {
   const starts = new Date(v.startsAt).getTime();
   if (Number.isNaN(starts) || starts <= Date.now()) return 'invalid_input';
   if (!Number.isInteger(v.capacity) || v.capacity < 0) {
+    return 'invalid_input';
+  }
+  return null;
+}
+
+export interface ModSettingsFormValues {
+  newMemberGraceHours: number;
+  floodMaxMessages: number;
+  floodWindowSeconds: number;
+  warnThreshold: number;
+  warnAction: string;
+  muteMinutes: number;
+  bannedWords: string[];
+  welcomeText: string;
+  rulesText: string;
+}
+
+export function validateModSettings(v: ModSettingsFormValues): string | null {
+  const inRange = (n: number, min: number, max: number): boolean =>
+    Number.isInteger(n) && n >= min && n <= max;
+  if (!inRange(v.newMemberGraceHours, MOD_LIMITS.graceHoursMin, MOD_LIMITS.graceHoursMax)) {
+    return 'invalid_input';
+  }
+  if (!inRange(v.floodMaxMessages, MOD_LIMITS.floodMaxMin, MOD_LIMITS.floodMaxMax)) {
+    return 'invalid_input';
+  }
+  if (!inRange(v.floodWindowSeconds, MOD_LIMITS.floodWindowMin, MOD_LIMITS.floodWindowMax)) {
+    return 'invalid_input';
+  }
+  if (!inRange(v.warnThreshold, MOD_LIMITS.warnThresholdMin, MOD_LIMITS.warnThresholdMax)) {
+    return 'invalid_input';
+  }
+  if (v.warnAction !== 'mute' && v.warnAction !== 'ban' && v.warnAction !== 'kick') {
+    return 'invalid_input';
+  }
+  if (!inRange(v.muteMinutes, MOD_LIMITS.muteMinutesMin, MOD_LIMITS.muteMinutesMax)) {
+    return 'invalid_input';
+  }
+  if (v.bannedWords.length > MOD_LIMITS.bannedWordsMax) return 'invalid_input';
+  if (
+    v.bannedWords.some(
+      (w) => w.length < MOD_LIMITS.bannedWordMin || w.length > MOD_LIMITS.bannedWordMax,
+    )
+  ) {
+    return 'invalid_input';
+  }
+  if (v.welcomeText.length > MOD_LIMITS.welcomeTextMax) return 'invalid_input';
+  if (v.rulesText.length > MOD_LIMITS.rulesTextMax) return 'invalid_input';
+  return null;
+}
+
+export interface FaqFormValues {
+  keywords: string[];
+  reply: string;
+}
+
+export function validateFaq(v: FaqFormValues): string | null {
+  if (
+    v.keywords.length < FAQ_LIMITS.keywordsMin ||
+    v.keywords.length > FAQ_LIMITS.keywordsMax
+  ) {
+    return 'invalid_input';
+  }
+  if (
+    v.keywords.some(
+      (k) => k.length < FAQ_LIMITS.keywordMin || k.length > FAQ_LIMITS.keywordMax,
+    )
+  ) {
+    return 'invalid_input';
+  }
+  if (
+    v.reply.trim().length < FAQ_LIMITS.replyMin ||
+    v.reply.trim().length > FAQ_LIMITS.replyMax
+  ) {
     return 'invalid_input';
   }
   return null;

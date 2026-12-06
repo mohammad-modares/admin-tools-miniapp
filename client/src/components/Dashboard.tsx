@@ -207,6 +207,58 @@ export function Dashboard({
       </section>
 
       {isAdmin && (
+        <section aria-label={tr(lang, 'ui.dashboard.moreTools')}>
+          <h2>{tr(lang, 'ui.dashboard.moreTools')}</h2>
+          <ul className="tool-list">
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'mod-settings', groupId })}
+              >
+                <span className="tool-kind">{tr(lang, 'ui.mod.title')}</span>
+                <span className="tool-title">{tr(lang, 'ui.dashboard.modDesc')}</span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'mod-settings', groupId })}
+              >
+                <span className="tool-kind">{tr(lang, 'ui.welcome.title')}</span>
+                <span className="tool-title">
+                  {tr(lang, 'ui.dashboard.welcomeDesc')}
+                </span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'faq', groupId })}
+              >
+                <span className="tool-kind">{tr(lang, 'ui.faq.title')}</span>
+                <span className="tool-title">{tr(lang, 'ui.dashboard.faqDesc')}</span>
+              </button>
+            </li>
+            <li className="tool-card">
+              <button
+                type="button"
+                className="tool-card-main"
+                onClick={() => onNavigate({ view: 'mod-log', groupId })}
+              >
+                <span className="tool-kind">{tr(lang, 'ui.modlog.title')}</span>
+                <span className="tool-title">
+                  {tr(lang, 'ui.dashboard.modlogDesc')}
+                </span>
+              </button>
+            </li>
+          </ul>
+        </section>
+      )}
+
+      {isAdmin && (
         <section className="create-section">
           <h2>{tr(lang, 'dashboard.createFirst')}</h2>
           <div className="create-buttons">

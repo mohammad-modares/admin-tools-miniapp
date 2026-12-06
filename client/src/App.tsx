@@ -4,13 +4,17 @@ import { api } from './api';
 import { Dashboard } from './components/Dashboard';
 import { EventDetail } from './components/EventDetail';
 import { EventForm } from './components/EventForm';
+import { FaqManager } from './components/FaqManager';
 import { GiveawayDetail } from './components/GiveawayDetail';
 import { GiveawayForm } from './components/GiveawayForm';
 import { GroupPicker } from './components/GroupPicker';
+import { ModLog } from './components/ModLog';
+import { ModSettings } from './components/ModSettings';
 import { PollDetail } from './components/PollDetail';
 import { PollForm } from './components/PollForm';
 import { PublicResult } from './components/PublicResult';
 import { Subscription } from './components/Subscription';
+import { VerifyView } from './components/VerifyView';
 import {
   hasStoredLanguage,
   hasTelegramLanguage,
@@ -232,6 +236,27 @@ export default function App(): ReactElement {
           timezone={groupTimezone}
           onBack={() => navigate(backRoute)}
         />
+      )}
+
+      {route.view === 'mod-settings' && (
+        <ModSettings groupId={route.groupId} lang={lang} onBack={goBack} />
+      )}
+
+      {route.view === 'faq' && (
+        <FaqManager groupId={route.groupId} lang={lang} onBack={goBack} />
+      )}
+
+      {route.view === 'mod-log' && (
+        <ModLog
+          groupId={route.groupId}
+          lang={lang}
+          timezone={groupTimezone}
+          onBack={goBack}
+        />
+      )}
+
+      {route.view === 'verify' && (
+        <VerifyView groupId={route.groupId} lang={lang} onBack={goBack} />
       )}
 
       {route.view === 'none' && (

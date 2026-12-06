@@ -35,6 +35,15 @@ const mockApi = vi.hoisted(() => ({
   rsvpEvent: vi.fn(),
   cancelEvent: vi.fn(),
   eventCsv: vi.fn(),
+  getModSettings: vi.fn(),
+  updateModSettings: vi.fn(),
+  setLockdown: vi.fn(),
+  verifyMember: vi.fn(),
+  getGroupRules: vi.fn(),
+  getModLog: vi.fn(),
+  listFaq: vi.fn(),
+  createFaq: vi.fn(),
+  deleteFaq: vi.fn(),
   setMyLanguage: vi.fn(),
   myData: vi.fn(),
   myGroups: vi.fn(),
@@ -91,6 +100,30 @@ const DASHBOARD = {
       publicToken: 'tok-poll-2',
     },
   ],
+};
+
+const MOD_SETTINGS = {
+  groupId: GROUP_ID,
+  antiSpamEnabled: false,
+  verifyNewMembers: false,
+  newMemberGraceHours: 24,
+  restrictLinksNewMembers: true,
+  floodMaxMessages: 5,
+  floodWindowSeconds: 10,
+  warnThreshold: 3,
+  warnAction: 'mute',
+  muteMinutes: 60,
+  bannedWords: [],
+  lockdown: false,
+  welcomeEnabled: false,
+  welcomeText: '',
+  rulesText: '',
+  faqEnabled: false,
+  paidMembershipEnabled: false,
+  membershipPriceStars: 50,
+  membershipDays: 30,
+  inviteContestEnabled: false,
+  inviteContestEndsAt: null,
 };
 
 const SUBSCRIPTION = {
@@ -160,6 +193,10 @@ function goTo(url: string): void {
 
 function setDefaultMocks(): void {
   mockApi.dashboard.mockResolvedValue(DASHBOARD);
+  mockApi.getModSettings.mockResolvedValue({ ...MOD_SETTINGS });
+  mockApi.listFaq.mockResolvedValue({ rules: [] });
+  mockApi.getModLog.mockResolvedValue({ entries: [] });
+  mockApi.verifyMember.mockResolvedValue({ verified: true });
   mockApi.subscription.mockResolvedValue(SUBSCRIPTION);
   mockApi.giveaway.mockResolvedValue(GIVEAWAY_DETAIL);
   mockApi.publicResult.mockResolvedValue(PUBLIC_GIVEAWAY);
@@ -318,6 +355,62 @@ describe('dashboard', () => {
     }
   });
 
+  it('shows the More tools section with the mod cards (no verify card)', async () => {
+    const { unmount } = render(<App />);
+    try {
+      await screen.findByText('Test Group');
+      expect(screen.getByText('More tools')).toBeTruthy();
+      expect(screen.getByText('Anti-spam & moderation')).toBeTruthy();
+      expect(screen.getByText('Welcome & rules')).toBeTruthy();
+      expect(screen.getByText('FAQ auto-replies')).toBeTruthy();
+      expect(screen.getByText('Moderation log')).toBeTruthy();
+      expect(screen.queryByText('Member verification')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('opens mod settings from the dashboard and saves them', async () => {
+    mockApi.updateModSettings.mockImplementation(async (_gid, body) => ({
+      ...MOD_SETTINGS,
+      ...body,
+    }));
+    const { unmount } = render(<App />);
+    try {
+      await screen.findByText('Test Group');
+      fireEvent.click(screen.getByText('Anti-spam & moderation'));
+      await screen.findByText('Anti-spam & moderation', { selector: 'h1' });
+      expect(mockApi.getModSettings).toHaveBeenCalledWith(GROUP_ID);
+      fireEvent.click(screen.getByText('Enable anti-spam'));
+      fireEvent.click(screen.getByText('Save'));
+      await screen.findByText('Settings saved.');
+      expect(mockApi.updateModSettings).toHaveBeenCalledWith(
+        GROUP_ID,
+        expect.objectContaining({ antiSpamEnabled: true }),
+      );
+    } finally {
+      unmount();
+    }
+  });
+
+  it('opens the FAQ manager and the moderation log from the dashboard', async () => {
+    const { unmount } = render(<App />);
+    try {
+      await screen.findByText('Test Group');
+      fireEvent.click(screen.getByText('FAQ auto-replies'));
+      await screen.findByText('FAQ auto-replies', { selector: 'h1' });
+      expect(mockApi.listFaq).toHaveBeenCalledWith(GROUP_ID);
+      fireEvent.click(screen.getByText('Back'));
+      await screen.findByText('Test Group');
+      fireEvent.click(screen.getByText('Moderation log'));
+      await screen.findByText('Moderation log', { selector: 'h1' });
+      expect(mockApi.getModLog).toHaveBeenCalledWith(GROUP_ID);
+      expect(screen.getByText('No moderation events yet.')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+
   it('switching language flips direction and persists the choice', async () => {
     const { unmount } = render(<App />);
     try {
@@ -377,6 +470,50 @@ describe('public result page', () => {
     const { unmount } = render(<App />);
     try {
       expect(await screen.findByText('Not found.')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+});
+
+describe('member verification deep link', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    goTo('/?tgWebAppStartParam=verify_-100123');
+    vi.clearAllMocks();
+    setDefaultMocks();
+  });
+
+  afterEach(() => {
+    goTo('/');
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('opens the verify view and verifies on tap', async () => {
+    const { unmount } = render(<App />);
+    try {
+      await screen.findByText('Member verification');
+      fireEvent.click(screen.getByText('I’m not a bot'));
+      await screen.findByText('Verified — you can now send messages in the group.');
+      expect(mockApi.verifyMember).toHaveBeenCalledWith(GROUP_ID);
+      expect(mockApi.dashboard).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('shows a note when the member was never restricted', async () => {
+    mockApi.verifyMember.mockResolvedValue({ verified: false });
+    const { unmount } = render(<App />);
+    try {
+      await screen.findByText('Member verification');
+      fireEvent.click(screen.getByText('I’m not a bot'));
+      expect(
+        await screen.findByText(
+          'You were not restricted for verification, so there is nothing to verify.',
+        ),
+      ).toBeTruthy();
     } finally {
       unmount();
     }
