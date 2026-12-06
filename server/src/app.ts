@@ -13,6 +13,7 @@ import type {
   SubscriptionResponse,
 } from '../../src/shared/types.js';
 import { validateInitData, type ValidatedInitData } from './auth.js';
+import { registerModRoutes } from './routes/mod.js';
 import { createBot, publishToolMessage, refreshToolMessage, telegramApiFromBot } from './bot.js';
 import type { Config } from './config.js';
 import { createStarsInvoice } from './payments.js';
@@ -1141,6 +1142,7 @@ export function createApp(
   //   registerModRoutes(app, ctx);      // tools 1, 2, 7 — server/src/routes/mod.ts
   //   registerGrowthRoutes(app, ctx);   // tools 3, 4 — server/src/routes/growth.ts
   //   registerMonetizeRoutes(app, ctx); // tools 5, 6 — server/src/routes/monetize.ts
+  registerModRoutes(app, ctx); // tools 1, 2, 7 — server/src/routes/mod.ts
   void ctx;
 
   // --- cron / worker ---------------------------------------------------------------------
