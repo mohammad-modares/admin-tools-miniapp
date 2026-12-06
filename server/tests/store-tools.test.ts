@@ -366,14 +366,17 @@ describe.each(backends)('store tools ($name)', ({ make }) => {
       };
       store.upsertMembership(row);
       expect(store.getMembership(GROUP_ID, USER2.id)).toEqual(row);
+      // Compute once: calling isoDaysAgo twice can straddle a millisecond
+      // boundary and flake the strict equality below.
+      const expires60 = isoDaysAgo(-60);
       store.upsertMembership({
         ...row,
-        expiresAt: isoDaysAgo(-60),
+        expiresAt: expires60,
         chargeId: 'charge-2',
         status: 'expired',
       });
       const updated = store.getMembership(GROUP_ID, USER2.id);
-      expect(updated?.expiresAt).toBe(isoDaysAgo(-60));
+      expect(updated?.expiresAt).toBe(expires60);
       expect(updated?.status).toBe('expired');
       expect(store.listMemberships(GROUP_ID)).toHaveLength(1);
       store.upsertMembership({
