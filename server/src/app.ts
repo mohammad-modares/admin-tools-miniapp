@@ -16,6 +16,7 @@ import { validateInitData, type ValidatedInitData } from './auth.js';
 import { createBot, publishToolMessage, refreshToolMessage, telegramApiFromBot } from './bot.js';
 import type { Config } from './config.js';
 import { createStarsInvoice } from './payments.js';
+import { asyncHandler, type AuthedRequest, type RouteContext } from './routeContext.js';
 import {
   ApiError,
   NullTelegramApi,
@@ -51,22 +52,12 @@ import {
 import type { Store } from './store.js';
 import { runDueJobs, notifyGiveawayWinners, scheduleReplacementCheck } from './worker.js';
 
-export interface AuthedRequest extends Request {
-  auth?: ValidatedInitData;
-}
+export type { AuthedRequest, RouteContext };
 
 const DEV_USER: ValidatedInitData = {
   user: { id: 1, firstName: 'Dev' },
   authDate: Math.floor(Date.now() / 1000),
 };
-
-function asyncHandler(
-  fn: (req: AuthedRequest, res: Response) => Promise<void>,
-): (req: Request, res: Response, next: NextFunction) => void {
-  return (req, res, next) => {
-    fn(req as AuthedRequest, res).catch(next);
-  };
-}
 
 export interface AppOptions {
   telegramApi?: TelegramApi;
@@ -199,6 +190,22 @@ export function createApp(
     }
     throw err;
   }
+
+  // Shared plumbing for the new-tool route modules (see routeContext.ts).
+  // Feature agents add ONE import + ONE registerXRoutes(app, ctx) line
+  // each in the marked mount block below — no other app.ts edits.
+  const ctx: RouteContext = {
+    config,
+    store,
+    api,
+    requireAdmin,
+    requireMember,
+    parseGroupId,
+    handleServiceError,
+    asyncHandler,
+    isDevUser,
+    touchUser,
+  };
 
   // --- detail builders -------------------------------------------------------
   // Mutation endpoints return the same detail DTO as the GET endpoints, so
@@ -1128,6 +1135,13 @@ export function createApp(
       res.status(404).json({ error: 'not_found' });
     }),
   );
+
+  // --- new-tool routes (one register call per module) ---
+  // Feature agents add exactly one line each here, e.g.:
+  //   registerModRoutes(app, ctx);      // tools 1, 2, 7 — server/src/routes/mod.ts
+  //   registerGrowthRoutes(app, ctx);   // tools 3, 4 — server/src/routes/growth.ts
+  //   registerMonetizeRoutes(app, ctx); // tools 5, 6 — server/src/routes/monetize.ts
+  void ctx;
 
   // --- cron / worker ---------------------------------------------------------------------
   app.post(
