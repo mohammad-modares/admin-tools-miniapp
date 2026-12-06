@@ -189,6 +189,7 @@ export const tr: Record<TranslationKey, string> = {
   'errors.notFound': 'Bulunamadı.',
   'errors.invalidInput': 'Lütfen alanları kontrol edip tekrar dene.',
   'errors.rateLimited': 'Çok fazla istek — biraz bekle.',
+  'errors.proRequired': 'Bu özellik Pro gerektirir — kilidini açmak için grubu Pro’ya yükseltin.',
 
   'public.resultTitle': 'Sonuç',
   'public.giveawayResult': 'Çekiliş sonucu',

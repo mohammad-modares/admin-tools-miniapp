@@ -190,6 +190,7 @@ export const en = {
   'errors.notFound': 'Not found.',
   'errors.invalidInput': 'Please check the fields and try again.',
   'errors.rateLimited': 'Too many requests — please wait a moment.',
+  'errors.proRequired': 'This feature needs Pro — upgrade the group to unlock it.',
 
   'public.resultTitle': 'Result',
   'public.giveawayResult': 'Giveaway result',

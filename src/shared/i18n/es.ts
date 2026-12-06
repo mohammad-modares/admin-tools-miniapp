@@ -189,6 +189,7 @@ export const es: Record<TranslationKey, string> = {
   'errors.notFound': 'No encontrado.',
   'errors.invalidInput': 'Revisa los campos e inténtalo de nuevo.',
   'errors.rateLimited': 'Demasiadas solicitudes — espera un momento.',
+  'errors.proRequired': 'Esta función necesita Pro: mejora el grupo para desbloquearla.',
 
   'public.resultTitle': 'Resultado',
   'public.giveawayResult': 'Resultado del sorteo',

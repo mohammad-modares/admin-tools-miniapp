@@ -189,6 +189,7 @@ export const fa: Record<TranslationKey, string> = {
   'errors.notFound': 'یافت نشد.',
   'errors.invalidInput': 'لطفاً فیلدها را بررسی کنید و دوباره تلاش کنید.',
   'errors.rateLimited': 'درخواست‌ها زیاد است — لحظه‌ای صبر کنید.',
+  'errors.proRequired': 'این قابلیت نیاز به پرو دارد — گروه را به پرو ارتقا دهید تا باز شود.',
 
   'public.resultTitle': 'نتیجه',
   'public.giveawayResult': 'نتیجه قرعه‌کشی',

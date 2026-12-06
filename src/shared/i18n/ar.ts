@@ -189,6 +189,7 @@ export const ar: Record<TranslationKey, string> = {
   'errors.notFound': 'غير موجود.',
   'errors.invalidInput': 'تحقق من الحقول وحاول مجددًا.',
   'errors.rateLimited': 'طلبات كثيرة جدًا — انتظر لحظة.',
+  'errors.proRequired': 'هذه الميزة تتطلب Pro — قم بترقية المجموعة لفتحها.',
 
   'public.resultTitle': 'النتيجة',
   'public.giveawayResult': 'نتيجة السحب',
