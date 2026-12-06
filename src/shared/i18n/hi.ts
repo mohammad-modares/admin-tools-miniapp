@@ -132,6 +132,7 @@ export const hi: Record<TranslationKey, string> = {
   'rsvp.time': 'समय',
   'rsvp.location': 'स्थान',
   'rsvp.locationPlaceholder': 'यह कहाँ होगा?',
+  'rsvp.descriptionPlaceholder': 'यह इवेंट किस बारे में है? एजेंडा और विवरण जोड़ें।',
   'rsvp.link': 'मीटिंग लिंक (वैकल्पिक)',
   'rsvp.capacity': 'क्षमता (0 = असीमित)',
   'rsvp.capacityHint': 'जब “आ रहा हूँ” भर जाए, तो बाद के जवाब वेटलिस्ट में जाते हैं।',

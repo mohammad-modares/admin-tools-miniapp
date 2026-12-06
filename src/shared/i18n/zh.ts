@@ -132,6 +132,7 @@ export const zh: Record<TranslationKey, string> = {
   'rsvp.time': '时间',
   'rsvp.location': '地点',
   'rsvp.locationPlaceholder': '在哪里举行？',
+  'rsvp.descriptionPlaceholder': '这次活动是关于什么的？请添加议程和详情。',
   'rsvp.link': '会议链接（可选）',
   'rsvp.capacity': '人数上限（0 = 不限）',
   'rsvp.capacityHint': '“参加”名额满后，后续回复将进入候补名单。',

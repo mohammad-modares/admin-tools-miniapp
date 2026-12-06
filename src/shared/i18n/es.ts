@@ -132,6 +132,7 @@ export const es: Record<TranslationKey, string> = {
   'rsvp.time': 'Hora',
   'rsvp.location': 'Lugar',
   'rsvp.locationPlaceholder': '¿Dónde se celebra?',
+  'rsvp.descriptionPlaceholder': '¿De qué trata el evento? Añade la agenda y los detalles.',
   'rsvp.link': 'Enlace de la reunión (opcional)',
   'rsvp.capacity': 'Capacidad (0 = ilimitada)',
   'rsvp.capacityHint': 'Cuando «Asistiré» se llena, las respuestas siguientes pasan a la lista de espera.',

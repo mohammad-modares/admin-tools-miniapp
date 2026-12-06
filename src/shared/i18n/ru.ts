@@ -132,6 +132,7 @@ export const ru: Record<TranslationKey, string> = {
   'rsvp.time': 'Время',
   'rsvp.location': 'Место',
   'rsvp.locationPlaceholder': 'Где это будет?',
+  'rsvp.descriptionPlaceholder': 'О чём это событие? Добавьте повестку и подробности.',
   'rsvp.link': 'Ссылка на встречу (необязательно)',
   'rsvp.capacity': 'Лимит мест (0 — без лимита)',
   'rsvp.capacityHint': 'Когда мест «Иду» больше нет, новые ответы попадают в лист ожидания.',

@@ -132,6 +132,7 @@ export const fa: Record<TranslationKey, string> = {
   'rsvp.time': 'ساعت',
   'rsvp.location': 'مکان',
   'rsvp.locationPlaceholder': 'کجا برگزار می‌شود؟',
+  'rsvp.descriptionPlaceholder': 'رویداد درباره چیست؟ برنامه و جزئیات را بنویسید.',
   'rsvp.link': 'لینک جلسه (اختیاری)',
   'rsvp.capacity': 'ظرفیت (۰ = نامحدود)',
   'rsvp.capacityHint': 'وقتی «می‌آیم» پر شود، پاسخ‌های بعدی به صف انتظار می‌روند.',

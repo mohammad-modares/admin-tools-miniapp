@@ -94,7 +94,7 @@ export function EventForm({
         <textarea
           value={description}
           maxLength={512}
-          placeholder={tr(lang, 'giveaway.descriptionPlaceholder')}
+          placeholder={tr(lang, 'rsvp.descriptionPlaceholder')}
           onChange={(e) => setDescription(e.target.value)}
           rows={3}
         />

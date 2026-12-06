@@ -132,6 +132,7 @@ export const tr: Record<TranslationKey, string> = {
   'rsvp.time': 'Saat',
   'rsvp.location': 'Konum',
   'rsvp.locationPlaceholder': 'Nerede gerçekleşiyor?',
+  'rsvp.descriptionPlaceholder': 'Bu etkinlik ne hakkında? Gündemi ve ayrıntıları ekleyin.',
   'rsvp.link': 'Toplantı bağlantısı (isteğe bağlı)',
   'rsvp.capacity': 'Kapasite (0 = sınırsız)',
   'rsvp.capacityHint': '“Geliyorum” dolunca sonraki yanıtlar bekleme listesine girer.',

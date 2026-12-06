@@ -132,6 +132,7 @@ export const ar: Record<TranslationKey, string> = {
   'rsvp.time': 'الوقت',
   'rsvp.location': 'المكان',
   'rsvp.locationPlaceholder': 'أين تقام؟',
+  'rsvp.descriptionPlaceholder': 'ما موضوع هذا الحدث؟ أضف جدول الأعمال والتفاصيل.',
   'rsvp.link': 'رابط الاجتماع (اختياري)',
   'rsvp.capacity': 'السعة (0 = غير محدودة)',
   'rsvp.capacityHint': 'عند امتلاء «سأحضر»، تنتقل الردود التالية إلى قائمة الانتظار.',

@@ -133,6 +133,7 @@ export const en = {
   'rsvp.time': 'Time',
   'rsvp.location': 'Location',
   'rsvp.locationPlaceholder': 'Where does it happen?',
+  'rsvp.descriptionPlaceholder': 'What is this event about? Add agenda and details.',
   'rsvp.link': 'Meeting link (optional)',
   'rsvp.capacity': 'Capacity (0 = unlimited)',
   'rsvp.capacityHint': 'When “Coming” is full, later replies join the waitlist.',
