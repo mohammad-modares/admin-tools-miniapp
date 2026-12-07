@@ -52,7 +52,7 @@ node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
    (e.g. `https://admin-tools-server.onrender.com`). It is baked into
    the client build at build time.
 3. Deploy. Note the site URL, e.g.
-   `https://admin-tools-miniapp.netlify.app`.
+   `https://admin-tools-miniapp.pages.dev`.
 4. Back in the Render dashboard, set `WEBAPP_URL` and `CORS_ORIGINS` to
    that Netlify URL and redeploy the service.
 
